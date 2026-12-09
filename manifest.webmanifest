@@ -1,0 +1,18 @@
+{
+  "name": "אלו מציאות – Pruebas de Guemará",
+  "short_name": "אלו מציאות",
+  "description": "Bava Metzia 24b–33b en tzurat hadaf: borrar palabras para que los alumnos completen.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#ece8df",
+  "theme_color": "#1f3a5f",
+  "lang": "es",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

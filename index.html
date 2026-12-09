@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Eilu Metziot</title>
+<meta name="claude:search" content="Herramienta para preparar ejercicios de Guemará: muestra las páginas originales de la edición Vilna de Bava Metzia, capítulo Eilu Metziot (24b a 33b), con Rashi y Tosafot. Se toca una palabra para taparla con un recuadro blanco y se descargan las páginas en PDF, juntas o por separado. Funciona como una hoja para completar o examen de completar palabras.">
+<meta name="theme-color" content="#ffffff">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header id="appbar">
+  <div class="brand">
+    <img src="icons/icon.svg" alt="">
+    <div><b>אלו מציאות</b><span>בבא מציעא כד: – לג:</span></div>
+  </div>
+
+  <nav class="pager" aria-label="Cambiar de amud">
+    <button id="prevBtn" class="btn" title="Amud anterior">
+      <svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg><span>Anterior</span>
+    </button>
+    <select id="amudSel" aria-label="Amud"></select>
+    <button id="nextBtn" class="btn" title="Amud siguiente">
+      <span>Siguiente</span><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+    </button>
+  </nav>
+
+  <div class="actions">
+    <button id="undoBtn" class="btn icon" title="Deshacer (Ctrl+Z)">
+      <svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/></svg>
+    </button>
+    <button id="clearBtn" class="btn icon" title="Destapar todo en esta página">
+      <svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>
+    </button>
+    <div class="dl">
+      <button id="pdfBtn" class="btn primary" title="Descargar PDF" aria-haspopup="menu" aria-expanded="false">
+        <svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg><span>PDF</span>
+        <svg class="caret" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg>
+      </button>
+      <div id="dlMenu" class="menu" role="menu" hidden>
+        <button role="menuitem" data-dl="all"><b>Todas juntas</b><small>Un solo PDF con los 19 amudim</small></button>
+        <button role="menuitem" data-dl="one"><b>Solo esta página</b><small id="dlOneLabel"></small></button>
+        <button role="menuitem" data-dl="each"><b>Todas por separado</b><small id="dlEachLabel">Un PDF por amud (19 archivos)</small></button>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main id="stage">
+  <p class="hint">Tocá una palabra para taparla · tocá el cuadro blanco para destaparla · arrastrá para tapar un área</p>
+  <div id="sheet">
+    <div id="imgClip">
+      <div id="imgInner">
+        <img id="dafImg" alt="Daf" draggable="false">
+        <div id="overlay"></div>
+      </div>
+    </div>
+  </div>
+  <nav class="foot-pager">
+    <button id="prevBtn2" class="btn big"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg><span></span></button>
+    <button id="nextBtn2" class="btn big"><span></span><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+  </nav>
+</main>
+
+<div id="busy" hidden><div class="busy-card"><div class="spinner"></div><div id="busyText">Armando el PDF…</div></div></div>
+<div id="toast" hidden></div>
+
+<script src="app.js"></script>
+</body>
+</html>
