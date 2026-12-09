@@ -47,6 +47,7 @@ function render() {
   $('#nextBtn2 span').innerHTML = next ? `<small>Siguiente</small>${label(next)}` : '';
   // precargar el siguiente para que cambiar de amud sea instantáneo
   if (next) { const p = new Image(); p.src = src(next); }
+  renderSugg();
 }
 function drawBoxes(flashLast = false) {
   const ov = $('#overlay'), [W, H] = DIM[S.amud];
@@ -328,6 +329,46 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'PageDown') step(1);
   else if (e.key === 'PageUp') step(-1);
 });
+
+// ---------------------------------------------------------------- sugerencias de palabras para tapar
+const SUGG = window.SUGG || {};
+const TYPE_LABEL = { 'conclusión': 'Conclusión', 'razón': 'Razón', 'lógica': 'Lógica', 'contenido': 'Contenido' };
+S.done = S.done || {}; // palabras sugeridas que el maestro ya marcó como tapadas: { '25a': [0, 3, ...] }
+function renderSugg() {
+  const panel = $('#sugg'); if (!panel || panel.hidden) return;
+  const list = SUGG[S.amud] || [], done = new Set(S.done[S.amud] || []);
+  $('#suggSub').innerHTML = `Amud <bdi dir="rtl">${label(S.amud)}</bdi> · ${done.size} de ${list.length} tapadas`;
+  const ol = $('#suggList'); ol.innerHTML = '';
+  if (!list.length) { ol.innerHTML = '<li class="s-empty">No hay sugerencias para este amud.</li>'; return; }
+  list.forEach((s, k) => {
+    const li = document.createElement('li'); if (done.has(k)) li.className = 'done';
+    const ctx = document.createElement('div'); ctx.className = 's-ctx';
+    const mk = document.createElement('mark'); mk.textContent = s.w;
+    ctx.append(document.createTextNode(s.b ? s.b + ' ' : ''), mk, document.createTextNode(s.a ? ' ' + s.a : ''));
+    const meta = document.createElement('span'); meta.className = 's-meta';
+    const tag = document.createElement('span'); tag.className = 'tag t-' + s.t; tag.textContent = TYPE_LABEL[s.t] || s.t;
+    meta.append(tag); ctx.append(meta);
+    const btn = document.createElement('button'); btn.type = 'button'; btn.className = 's-check'; btn.textContent = '✓';
+    btn.title = 'Marcar como tapada'; btn.setAttribute('aria-pressed', String(done.has(k)));
+    btn.onclick = () => {
+      const d = new Set(S.done[S.amud] || []); d.has(k) ? d.delete(k) : d.add(k);
+      S.done[S.amud] = [...d]; save(); renderSugg();
+    };
+    li.append(ctx, btn); ol.append(li);
+  });
+}
+function toggleSugg(open = $('#sugg').hidden) {
+  $('#sugg').hidden = !open;
+  $('#suggBtn').setAttribute('aria-expanded', String(open));
+  document.body.classList.toggle('sugg-open', open);
+  S.suggOpen = open; save();
+  renderSugg();
+}
+if ($('#suggBtn') && $('#sugg')) { // una copia vieja del HTML en caché puede no tener el panel
+  $('#suggBtn').onclick = () => toggleSugg();
+  $('#suggClose').onclick = () => toggleSugg(false);
+  if (S.suggOpen) toggleSugg(true);
+}
 
 render();
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});

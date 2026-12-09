@@ -30,6 +30,9 @@
   </nav>
 
   <div class="actions">
+    <button id="suggBtn" class="btn" title="Palabras sugeridas para tapar" aria-expanded="false">
+      <svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 00-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0012 3z"/></svg><span>Sugerencias</span>
+    </button>
     <button id="undoBtn" class="btn icon" title="Deshacer (Ctrl+Z)">
       <svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/></svg>
     </button>
@@ -66,9 +69,25 @@
   </nav>
 </main>
 
+<aside id="sugg" hidden aria-label="Palabras sugeridas">
+  <div class="sugg-head">
+    <div>
+      <b>Palabras para tapar</b>
+      <span id="suggSub"></span>
+    </div>
+    <button id="suggClose" class="btn icon" title="Cerrar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <p class="sugg-note">Buscá la palabra resaltada en el daf y tocala para taparla. Marcá ✓ las que ya tapaste.</p>
+  <div class="sugg-legend">
+    <span class="tag t-conclusión">Conclusión</span><span class="tag t-razón">Razón</span><span class="tag t-lógica">Lógica</span><span class="tag t-contenido">Contenido</span>
+  </div>
+  <ol id="suggList"></ol>
+</aside>
+
 <div id="busy" hidden><div class="busy-card"><div class="spinner"></div><div id="busyText">Armando el PDF…</div></div></div>
 <div id="toast" hidden></div>
 
+<script src="sugerencias.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
