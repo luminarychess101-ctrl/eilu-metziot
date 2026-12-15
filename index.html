@@ -1,91 +1,147 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" data-theme="light">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Eilu Metziot</title>
-<meta name="claude:search" content="Herramienta para preparar ejercicios de Guemará: muestra las páginas originales de la edición Vilna de Bava Metzia, capítulo Eilu Metziot (24b a 33b), con Rashi y Tosafot. Se toca una palabra para taparla con un recuadro blanco y se descargan las páginas en PDF, juntas o por separado. Funciona como una hoja para completar o examen de completar palabras.">
-<meta name="theme-color" content="#ffffff">
+<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="stylesheet" href="style.css">
+<script>
+  // aplicar el tema antes de pintar, para que no parpadee
+  try {
+    const t = (JSON.parse(localStorage.getItem('eiluMetziot.v3') || '{}').theme) || 'auto';
+    const dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  } catch (e) {}
+</script>
 </head>
 <body>
 
-<header id="appbar">
-  <div class="brand">
-    <img src="icons/icon.svg" alt="">
-    <div><b>אלו מציאות</b><span>בבא מציעא כד: – לג:</span></div>
-  </div>
+<!-- Barra única: en la computadora arriba, en el celular abajo (al alcance del pulgar) -->
+<header id="bar" class="glass">
+  <div class="bar-in">
+    <button id="setBtn" class="tb" title="Ajustes" aria-label="Ajustes">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg>
+    </button>
 
-  <nav class="pager" aria-label="Cambiar de amud">
-    <button id="prevBtn" class="btn" title="Amud anterior">
-      <svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg><span>Anterior</span>
-    </button>
-    <select id="amudSel" aria-label="Amud"></select>
-    <button id="nextBtn" class="btn" title="Amud siguiente">
-      <span>Siguiente</span><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
-    </button>
-  </nav>
+    <div class="nav">
+      <button id="prevBtn" class="tb" title="Amud anterior" aria-label="Amud anterior"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <label class="pick"><select id="amudSel" aria-label="Amud"></select></label>
+      <button id="nextBtn" class="tb" title="Amud siguiente" aria-label="Amud siguiente"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+    </div>
 
-  <div class="actions">
-    <button id="suggBtn" class="btn" title="Palabras sugeridas para tapar" aria-expanded="false">
-      <svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 00-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0012 3z"/></svg><span>Sugerencias</span>
+    <span class="grow"></span>
+
+    <button id="suggBtn" class="tb" title="Sugerencias" aria-label="Sugerencias" aria-pressed="false">
+      <svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 00-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0012 3z"/></svg>
     </button>
-    <button id="undoBtn" class="btn icon" title="Deshacer (Ctrl+Z)">
+    <button id="undoBtn" class="tb" title="Deshacer (Ctrl+Z)" aria-label="Deshacer">
       <svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/></svg>
     </button>
-    <button id="clearBtn" class="btn icon" title="Destapar todo en esta página">
+    <button id="clearBtn" class="tb hide-sm" title="Destapar toda la página" aria-label="Destapar toda la página">
       <svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>
     </button>
-    <div class="dl">
-      <button id="pdfBtn" class="btn primary" title="Descargar PDF" aria-haspopup="menu" aria-expanded="false">
-        <svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg><span>PDF</span>
-        <svg class="caret" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg>
-      </button>
-      <div id="dlMenu" class="menu" role="menu" hidden>
-        <button role="menuitem" data-dl="all"><b>Todas juntas</b><small>Un solo PDF con los 19 amudim</small></button>
-        <button role="menuitem" data-dl="one"><b>Solo esta página</b><small id="dlOneLabel"></small></button>
-        <button role="menuitem" data-dl="each"><b>Todas por separado</b><small id="dlEachLabel">Un PDF por amud (19 archivos)</small></button>
-      </div>
-    </div>
+    <button id="pdfBtn" class="tb primary" title="Descargar PDF" aria-label="Descargar PDF" aria-haspopup="menu">
+      <svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg><span class="hide-sm">PDF</span>
+    </button>
   </div>
 </header>
 
 <main id="stage">
-  <p class="hint">Tocá una palabra para taparla · tocá el cuadro blanco para destaparla · arrastrá para tapar un área</p>
   <div id="sheet">
     <div id="imgClip">
-      <div id="imgInner">
-        <img id="dafImg" alt="Daf" draggable="false">
-        <div id="overlay"></div>
-      </div>
+      <img id="dafImg" alt="Daf" draggable="false">
+      <div id="overlay"></div>
     </div>
   </div>
-  <nav class="foot-pager">
-    <button id="prevBtn2" class="btn big"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg><span></span></button>
-    <button id="nextBtn2" class="btn big"><span></span><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
-  </nav>
+  <section id="bank" hidden aria-label="Banco de palabras">
+    <h2>Banco de palabras <small>(en desorden: los chicos unen cada palabra con su número)</small></h2>
+    <div id="bankItems"></div>
+  </section>
 </main>
 
-<aside id="sugg" hidden aria-label="Palabras sugeridas">
-  <div class="sugg-head">
-    <div>
-      <b>Palabras para tapar</b>
-      <span id="suggSub"></span>
-    </div>
-    <button id="suggClose" class="btn icon" title="Cerrar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
-  </div>
-  <p class="sugg-note">Buscá la palabra resaltada en el daf y tocala para taparla. Marcá ✓ las que ya tapaste.</p>
-  <div class="sugg-legend">
-    <span class="tag t-conclusión">Conclusión</span><span class="tag t-razón">Razón</span><span class="tag t-lógica">Lógica</span><span class="tag t-contenido">Contenido</span>
-  </div>
-  <ol id="suggList"></ol>
-</aside>
+<!-- Píldora flotante del recuadro elegido -->
+<div id="boxPill" class="glass" hidden>
+  <span id="boxNum"></span>
+  <button id="boxDel" type="button">Quitar</button>
+</div>
 
-<div id="busy" hidden><div class="busy-card"><div class="spinner"></div><div id="busyText">Armando el PDF…</div></div></div>
-<div id="toast" hidden></div>
+<!-- Hojas (sheets) estilo iOS -->
+<div id="scrim" hidden></div>
+
+<section id="dlSheet" class="sheet" hidden aria-label="Descargar">
+  <div class="grab"></div>
+  <h3>Descargar PDF</h3>
+  <div class="group">
+    <button class="row-btn" data-dl="one"><b>Solo esta página</b><small id="dlOneLabel"></small></button>
+    <button class="row-btn" data-dl="all"><b>Todas juntas</b><small>Un solo PDF con los 19 amudim</small></button>
+    <button class="row-btn" data-dl="each"><b>Todas por separado</b><small>Un PDF por amud (19 archivos)</small></button>
+  </div>
+  <button class="cancel" data-close>Cancelar</button>
+</section>
+
+<section id="setSheet" class="sheet tall" hidden aria-label="Ajustes">
+  <div class="grab"></div>
+  <div class="sheet-head"><h3>Ajustes</h3><button class="done" data-close>Listo</button></div>
+  <div class="sheet-body">
+    <p class="gl">Apariencia</p>
+    <div class="group">
+      <div class="seg" id="themeSeg" role="radiogroup" aria-label="Tema">
+        <button data-theme="auto">Automático</button>
+        <button data-theme="light">Claro</button>
+        <button data-theme="dark">Oscuro</button>
+      </div>
+    </div>
+
+    <p class="gl">Ejercicio</p>
+    <div class="group">
+      <label class="row"><span>Numerar los recuadros<small>1, 2, 3… en cada palabra tapada</small></span><span class="switch"><input type="checkbox" id="optNum"><i></i></span></label>
+      <label class="row"><span>Banco de palabras<small>Las palabras tapadas, en desorden, debajo de la hoja</small></span><span class="switch"><input type="checkbox" id="optBank"><i></i></span></label>
+      <button class="row danger" id="clearBtn2"><span>Destapar toda esta página</span></button>
+    </div>
+
+    <p class="gl">Páginas</p>
+    <div class="group">
+      <button class="row accent" id="upMany"><span>Subir un PDF con varias páginas<small>Se reparten en orden desde el amud que elijas</small></span></button>
+      <div id="pageList"></div>
+    </div>
+    <p class="foot">Lo que subís queda guardado solo en este dispositivo. Los PDF con texto (por ejemplo de Jabrutouch) permiten tapar las palabras con precisión y tapar las sugeridas de un toque.</p>
+  </div>
+</section>
+
+<section id="upSheet" class="sheet" hidden aria-label="Subir páginas">
+  <div class="grab"></div>
+  <h3 id="upTitle">Subir páginas</h3>
+  <p id="upInfo" class="sheet-p"></p>
+  <div class="group">
+    <label class="row"><span>Empezar en el amud</span><select id="upFrom"></select></label>
+  </div>
+  <p id="upRange" class="sheet-p small"></p>
+  <button class="big-btn" id="upGo">Reemplazar</button>
+  <button class="cancel" data-close>Cancelar</button>
+</section>
+
+<section id="suggSheet" class="sheet tall" hidden aria-label="Sugerencias">
+  <div class="grab"></div>
+  <div class="sheet-head"><h3>Palabras sugeridas</h3><button class="done" data-close>Listo</button></div>
+  <div class="sheet-body">
+    <p id="suggSub" class="sheet-p"></p>
+    <button class="big-btn" id="suggAuto">Tapar las sugeridas</button>
+    <p id="suggNote" class="sheet-p small"></p>
+    <ol id="suggList"></ol>
+  </div>
+</section>
+
+<input type="file" id="fileIn" accept="application/pdf,image/*" hidden>
+<div id="busy" hidden><div class="busy-card glass"><div class="spinner"></div><div id="busyText">Trabajando…</div></div></div>
+<div id="toast" class="glass" hidden></div>
 
 <script src="sugerencias.js"></script>
 <script src="app.js"></script>
