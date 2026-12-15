@@ -25,27 +25,34 @@
 <body>
 
 <!-- Barra única: en la computadora arriba, en el celular abajo (al alcance del pulgar) -->
-<header id="bar" class="glass">
-  <div class="bar-in">
-    <button id="setBtn" class="tb" title="Ajustes" aria-label="Ajustes">
-      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg>
+<!-- Barra: cápsulas flotantes de vidrio, arriba en celular y computadora -->
+<header id="bar">
+  <div class="cap">
+    <button id="setBtn" class="ib" title="Ajustes" aria-label="Ajustes">
+      <svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
     </button>
-
     <label class="pick" title="Ir a un amud"><select id="amudSel" aria-label="Amud"></select></label>
+  </div>
 
-    <span class="grow"></span>
+  <div class="cap seg" id="toolSeg" role="radiogroup" aria-label="Herramienta">
+    <span class="bubble" aria-hidden="true"></span>
+    <button class="ib" data-tool="word" title="Tocar una palabra para taparla" aria-label="Tapar palabra">
+      <svg viewBox="0 0 24 24"><rect x="3.5" y="7" width="17" height="10" rx="2.5"/><path d="M8 12h8"/></svg>
+    </button>
+    <button class="ib" data-tool="area" title="Arrastrar para tapar un área" aria-label="Tapar área">
+      <svg viewBox="0 0 24 24"><path d="M4 8V5.5A1.5 1.5 0 015.5 4H8M16 4h2.5A1.5 1.5 0 0120 5.5V8M20 16v2.5a1.5 1.5 0 01-1.5 1.5H16M8 20H5.5A1.5 1.5 0 014 18.5V16"/></svg>
+    </button>
+  </div>
 
-    <button id="suggBtn" class="tb" title="Sugerencias" aria-label="Sugerencias" aria-pressed="false">
+  <div class="cap">
+    <button id="suggBtn" class="ib" title="Tapar las palabras sugeridas" aria-label="Sugerencias" aria-pressed="false">
       <svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 00-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0012 3z"/></svg>
     </button>
-    <button id="undoBtn" class="tb" title="Deshacer (Ctrl+Z)" aria-label="Deshacer">
+    <button id="undoBtn" class="ib" title="Deshacer (Ctrl+Z)" aria-label="Deshacer">
       <svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/></svg>
     </button>
-    <button id="clearBtn" class="tb hide-sm" title="Destapar toda la página" aria-label="Destapar toda la página">
-      <svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>
-    </button>
-    <button id="pdfBtn" class="tb primary" title="Descargar PDF" aria-label="Descargar PDF" aria-haspopup="menu">
-      <svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg><span class="hide-sm">PDF</span>
+    <button id="pdfBtn" class="ib solid" title="Descargar PDF" aria-label="Descargar PDF" aria-haspopup="menu">
+      <svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg>
     </button>
   </div>
 </header>
@@ -89,7 +96,8 @@
   <div class="sheet-body">
     <p class="gl">Apariencia</p>
     <div class="group">
-      <div class="seg" id="themeSeg" role="radiogroup" aria-label="Tema">
+      <div class="seg wide" id="themeSeg" role="radiogroup" aria-label="Tema">
+        <span class="bubble" aria-hidden="true"></span>
         <button data-theme="auto">Automático</button>
         <button data-theme="light">Claro</button>
         <button data-theme="dark">Oscuro</button>
@@ -100,6 +108,7 @@
     <div class="group">
       <label class="row"><span>Numerar los recuadros<small>1, 2, 3… en cada palabra tapada</small></span><span class="switch"><input type="checkbox" id="optNum"><i></i></span></label>
       <label class="row"><span>Banco de palabras<small>Las palabras tapadas, en desorden, debajo de la hoja</small></span><span class="switch"><input type="checkbox" id="optBank"><i></i></span></label>
+      <button class="row" id="suggListBtn"><span>Ver la lista de palabras sugeridas<small>Las 20 palabras clave de este amud, en su frase</small></span></button>
       <button class="row danger" id="clearBtn2"><span>Destapar toda esta página</span></button>
     </div>
 
@@ -108,7 +117,7 @@
       <button class="row accent" id="upMany"><span>Subir un PDF con varias páginas<small>Se reparten en orden desde el amud que elijas</small></span></button>
       <div id="pageList"></div>
     </div>
-    <p class="foot">Lo que subís queda guardado solo en este dispositivo. Los PDF con texto (por ejemplo de Jabrutouch) permiten tapar las palabras con precisión y tapar las sugeridas de un toque.</p>
+    <p class="foot">Las páginas son las de Jabrutouch. Lo que subas queda guardado solo en este dispositivo; si es un PDF con texto, las palabras se tapan con precisión.</p>
   </div>
 </section>
 

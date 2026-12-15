@@ -5,10 +5,8 @@
 const AMUDIM = ['24b','25a','25b','26a','26b','27a','27b','28a','28b','29a','29b','30a','30b','31a','31b','32a','32b','33a','33b'];
 const HEB = {24:'כד',25:'כה',26:'כו',27:'כז',28:'כח',29:'כט',30:'ל',31:'לא',32:'לב',33:'לג'};
 const label = a => HEB[parseInt(a, 10)] + (a.endsWith('a') ? '.' : ':');
-// Páginas originales: escaneo Romm-Vilna (Sefaria), limpiado a blanco y negro.
-const DIM = {'24b':[1845,2796],'25a':[1877,2985],'25b':[1835,2922],'26a':[1805,2636],'26b':[1832,2738],'27a':[1820,2697],
-  '27b':[1821,2639],'28a':[1835,2613],'28b':[1833,2642],'29a':[1827,2901],'29b':[1848,2733],'30a':[1839,2945],'30b':[1847,2553],
-  '31a':[1820,2613],'31b':[1824,2856],'32a':[1820,2690],'32b':[1833,2600],'33a':[1853,3117],'33b':[1859,2657]};
+// Páginas: Jabrutouch (edición Vilna compuesta), con el texto de cada palabra en img/jt/<amud>.json
+const DIM = {'24b':[1983,2641],'25a':[1983,2599],'25b':[1985,2759],'26a':[1983,2605],'26b':[1985,2611],'27a':[1983,2659],'27b':[1983,2653],'28a':[1983,2543],'28b':[1985,2451],'29a':[1983,2715],'29b':[1983,2653],'30a':[1983,2843],'30b':[1985,2535],'31a':[1983,2535],'31b':[1983,2789],'32a':[1983,2535],'32b':[1983,2567],'33a':[1983,2761],'33b':[1983,2733]};
 const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/';
 
 const $ = s => document.querySelector(s);
@@ -33,7 +31,8 @@ function busy(text) { $('#busyText').textContent = text || 'Trabajando…'; $('#
 const KEY = 'eiluMetziot.v3';
 let S;
 try { S = JSON.parse(localStorage.getItem(KEY)); } catch (e) { S = null; }
-S = Object.assign({ amud: '24b', boxes: {}, cboxes: {}, done: {}, theme: 'auto', numbers: true, bank: true }, S || {});
+S = Object.assign({ amud: '24b', boxes: {}, cboxes: {}, done: {}, theme: 'auto', numbers: true, bank: true, tool: 'word' }, S || {});
+if (S.pages !== 'jt1') { S.boxes = {}; S.pages = 'jt1'; } // páginas nuevas: los recuadros viejos no coinciden
 if (!AMUDIM.includes(S.amud)) S.amud = '24b';
 S.cboxes = S.cboxes || {};
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('No se pudo guardar'); } };
@@ -58,7 +57,15 @@ function setCustom(rec) {
 }
 const isCustom = (a = S.amud) => !!CUSTOM[a];
 const dim = (a = S.amud) => CUSTOM[a] ? [CUSTOM[a].w, CUSTOM[a].h] : DIM[a];
-const srcOf = (a = S.amud) => CUSTOM[a] ? CUSTOM[a].url : `img/vilna/${a}.png`;
+const srcOf = (a = S.amud) => CUSTOM[a] ? CUSTOM[a].url : `img/jt/${a}.png`;
+// palabras de cada página (texto + posición), para tapar exacto y encontrar las sugeridas
+const WORDS = {};
+async function loadWords(a = S.amud) {
+  if (CUSTOM[a]) return CUSTOM[a].words;
+  if (!WORDS[a]) { try { WORDS[a] = (await (await fetch(`img/jt/${a}.json`)).json()).map(([x, y, w, h, t]) => ({ x, y, w, h, t })); } catch (e) { WORDS[a] = []; } }
+  return WORDS[a];
+}
+const pageWords = (a = S.amud) => CUSTOM[a] ? CUSTOM[a].words : (WORDS[a] || []);
 const store = (a = S.amud) => isCustom(a) ? S.cboxes : S.boxes;
 const boxes = (a = S.amud) => (store(a)[a] = store(a)[a] || []);
 
@@ -75,10 +82,25 @@ const updateUndo = () => { $('#undoBtn').disabled = !undoStack.length; };
 
 // ---------------------------------------------------------------- tema
 const mq = matchMedia('(prefers-color-scheme: dark)');
+/** Mueve la burbuja del segmentado al botón elegido (la transición elástica la hace el CSS). */
+function moveBubble(seg, instant) {
+  const on = seg && seg.querySelector('button.on'), bub = seg && seg.querySelector('.bubble');
+  if (!on || !bub || !on.offsetWidth) return;
+  if (instant) bub.style.transition = 'none';
+  bub.style.width = on.offsetWidth + 'px'; bub.style.transform = `translateX(${on.offsetLeft}px)`;
+  if (instant) { void bub.offsetWidth; bub.style.transition = ''; }
+}
+function setTool(t, instant) {
+  S.tool = t; save();
+  $$('#toolSeg button').forEach(b => { const on = b.dataset.tool === t; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
+  document.body.classList.toggle('tool-area', t === 'area');
+  moveBubble($('#toolSeg'), instant);
+}
 function applyTheme() {
   const dark = S.theme === 'dark' || (S.theme === 'auto' && mq.matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   $$('#themeSeg button').forEach(b => b.classList.toggle('on', b.dataset.theme === S.theme));
+  moveBubble($('#themeSeg'));
 }
 mq.addEventListener('change', applyTheme);
 
@@ -92,11 +114,11 @@ function render(dir = 0) {
   sel = -1; drawBoxes(); renderBank();
   const i = AMUDIM.indexOf(a);
   $('#amudSel').value = a;
-  updateSuggBtn(); updateUndo();
+  updateSuggBtn(); updateUndo(); loadWords(a);
   [AMUDIM[i + 1], AMUDIM[i - 1]].forEach(n => { if (n) { const p = new Image(); p.src = srcOf(n); } }); // precargar vecinas
   // libro hebreo: la hoja siguiente entra desde la izquierda
   if (dir) pageEls().forEach(el => el.animate([{ transform: `translateX(${-dir * 60}px) scale(.985)`, opacity: 0 }, { transform: 'none', opacity: 1 }],
-    { duration: 620, easing: 'cubic-bezier(.34,1.3,.64,1)' }));
+    { duration: 380, easing: 'cubic-bezier(.3,1.18,.5,1)' }));
   if (!$('#suggSheet').hidden) renderSugg();
 }
 const pageEls = () => [$('#sheet'), $('#bank')].filter(el => !el.hidden);
@@ -188,7 +210,7 @@ function detectWord(px, py, touch) {
 }
 /** Palabra por el texto del PDF subido (exacto). tol = tolerancia en px de la imagen. */
 function wordAt(px, py, tol) {
-  const words = isCustom() && CUSTOM[S.amud].words;
+  const words = pageWords();
   if (!words || !words.length) return null;
   let best = null, bd = Infinity;
   for (const w of words) {
@@ -238,7 +260,7 @@ ov.addEventListener('pointerdown', e => {
   const k = boxAtScreen(e.clientX, e.clientY, touch ? 12 : 2);
   if (k >= 0 && k === sel) { ptr = { id: e.pointerId, p0: p, mode: 'move-wait', orig: { ...boxes()[sel] } }; return; }
   ptr = { id: e.pointerId, p0: p, mode: k >= 0 ? 'tap-box' : 'tap', k, touch };
-  if (!touch) ptr.canDraw = true;
+  if (!touch || S.tool === 'area') ptr.canDraw = true;
   else ptr.lp = setTimeout(() => { if (ptr && ptr.mode === 'tap') { ptr.canDraw = true; ptr.mode = 'draw-wait'; navigator.vibrate && navigator.vibrate(12); } }, 380);
   getLum();
 });
@@ -306,6 +328,7 @@ function setX(x) { pageEls().forEach(el => { el.style.transform = x ? `translate
 const stage = $('#stage');
 stage.addEventListener('pointerdown', e => {
   if (e.pointerType === 'mouse' || open.length || zoomed()) return;
+  if (S.tool === 'area' && e.target.closest('#overlay')) return; // en modo área, el dedo dibuja
   sw = { id: e.pointerId, x0: e.clientX, y0: e.clientY, active: false, hist: [[e.timeStamp, e.clientX]] };
 });
 stage.addEventListener('pointermove', e => {
@@ -336,20 +359,20 @@ const endSwipe = () => {
   const go = target && (Math.abs(dx) > innerWidth * 0.22 || (Math.abs(v) > 0.45 && Math.sign(v) === dir));
   const els = pageEls();
   if (!go) { // vuelve con resorte
-    els.forEach(el => { const from = el.style.transform; el.style.transform = ''; el.animate([{ transform: from }, { transform: 'none' }], { duration: 560, easing: 'cubic-bezier(.34,1.45,.64,1)' }); });
+    els.forEach(el => { const from = el.style.transform; el.style.transform = ''; el.animate([{ transform: from }, { transform: 'none' }], { duration: 380, easing: 'cubic-bezier(.3,1.25,.5,1)' }); });
     if (!target && Math.abs(dx) > 30) toast(dir > 0 ? 'Es la última hoja' : 'Es la primera hoja', 1400);
     return;
   }
   const out = dir * innerWidth * 1.1;
   els.forEach(el => { const from = el.style.transform; el.animate([{ transform: from }, { transform: `translateX(${out}px) rotate(${out / 90}deg)`, opacity: .4 }],
-    { duration: 210, easing: 'cubic-bezier(.4,0,.9,.6)', fill: 'forwards' }); });
+    { duration: 170, easing: 'cubic-bezier(.4,0,.9,.6)', fill: 'forwards' }); });
   S.amud = target; save(); // el cambio no depende de que termine la animación
   setTimeout(() => {
     els.forEach(el => { el.getAnimations().forEach(a => a.cancel()); el.style.transform = ''; });
     render(0); scrollTo({ top: 0 });
     pageEls().forEach(el => el.animate([{ transform: `translateX(${-dir * innerWidth * 0.45}px)`, opacity: .3 }, { transform: 'none', opacity: 1 }],
-      { duration: 620, easing: 'cubic-bezier(.3,1.25,.6,1)' }));
-  }, 200);
+      { duration: 400, easing: 'cubic-bezier(.3,1.16,.5,1)' }));
+  }, 160);
   if (navigator.vibrate) try { navigator.vibrate(5); } catch (e) {}
 };
 stage.addEventListener('pointerup', endSwipe);
@@ -557,7 +580,7 @@ function renderSettings() {
     const r = document.createElement('div'); r.className = 'pg';
     const b = document.createElement('b'); b.textContent = label(a);
     const st = document.createElement('span'); st.className = 'st' + (CUSTOM[a] ? ' own' : '');
-    st.textContent = CUSTOM[a] ? 'Subida' + (CUSTOM[a].words.length ? ' · con texto' : '') : 'Original (Vilna)';
+    st.textContent = CUSTOM[a] ? 'Subida' + (CUSTOM[a].words.length ? ' · con texto' : '') : 'Jabrutouch';
     const up = document.createElement('button'); up.className = 'mini'; up.textContent = CUSTOM[a] ? 'Cambiar' : 'Subir';
     up.onclick = () => pickFile(a);
     r.append(b, st, up);
@@ -566,15 +589,17 @@ function renderSettings() {
   });
 }
 $$('#themeSeg button').forEach(b => b.onclick = () => { S.theme = b.dataset.theme; save(); applyTheme(); });
+$$('#toolSeg button').forEach(b => b.onclick = () => { setTool(b.dataset.tool); toast(b.dataset.tool === 'area' ? 'Área: arrastrá para tapar' : 'Palabra: tocá una palabra para taparla', 1500); });
+addEventListener('resize', () => { moveBubble($('#toolSeg'), true); moveBubble($('#themeSeg'), true); });
 $('#optNum').onchange = e => { S.numbers = e.target.checked; save(); drawBoxes(); };
 $('#optBank').onchange = e => { S.bank = e.target.checked; save(); renderBank(); };
-$('#setBtn').onclick = () => { renderSettings(); openSheet('#setSheet'); };
+$('#setBtn').onclick = () => { renderSettings(); openSheet('#setSheet'); requestAnimationFrame(() => moveBubble($('#themeSeg'), true)); };
 function clearPage() {
   const n = boxes().length; if (!n) return toast('Esta página no tiene nada tapado');
   pushUndo(); store()[S.amud] = []; save(); sel = -1; drawBoxes(); renderBank(); updateSuggBtn();
   toast(n === 1 ? 'Se destapó 1 palabra.' : `Se destaparon ${n} palabras.`, 6000, { label: 'Deshacer', run: undo });
 }
-$('#clearBtn').onclick = clearPage;
+$('#suggListBtn').onclick = () => { closeSheet(); setTimeout(() => { renderSugg(); openSheet('#suggSheet'); }, 280); };
 $('#clearBtn2').onclick = () => { closeSheet(); setTimeout(clearPage, 300); };
 
 // ---------------------------------------------------------------- subir páginas (PDF o imagen)
@@ -675,12 +700,12 @@ async function restorePage(a) {
 // ---------------------------------------------------------------- sugerencias
 const SUGG = window.SUGG || {};
 const TYPE_LABEL = { 'conclusión': 'Conclusión', 'razón': 'Razón', 'lógica': 'Lógica', 'contenido': 'Contenido' };
-const hasText = (a = S.amud) => isCustom(a) && CUSTOM[a].words.length > 0;
+const hasText = (a = S.amud) => pageWords(a).length > 0;
 const autoOn = (a = S.amud) => boxes(a).some(b => b.s);
 function updateSuggBtn() { $('#suggBtn').setAttribute('aria-pressed', String(autoOn())); }
 /** Ubica en el texto del PDF cada palabra sugerida, usando la frase alrededor para elegir la correcta. */
 function locateSuggestions(a) {
-  const words = CUSTOM[a].words.map(w => ({ ...w, n: norm(w.t) })), out = [], used = new Set();
+  const words = pageWords(a).map(w => ({ ...w, n: norm(w.t) })), out = [], used = new Set();
   for (const s of SUGG[a] || []) {
     const target = norm(s.w); if (!target) continue;
     const before = (s.b || '').split(/\s+/).map(norm).filter(Boolean), after = (s.a || '').split(/\s+/).map(norm).filter(Boolean);
@@ -700,7 +725,7 @@ function locateSuggestions(a) {
 }
 async function toggleAuto() {
   const a = S.amud;
-  await getLum();
+  await Promise.all([getLum(), loadWords(a)]);
   if (autoOn(a)) {
     pushUndo(); store()[a] = boxes(a).filter(b => !b.s); save(); drawBoxes(); renderBank(); updateSuggBtn();
     return toast('Se destaparon las palabras sugeridas');
@@ -733,7 +758,7 @@ function renderSugg() {
 }
 $('#suggAuto').onclick = async () => { await toggleAuto(); renderSugg(); };
 // 💡: si la página tiene texto, tapa/destapa las sugeridas de un toque; si no, muestra la lista
-$('#suggBtn').onclick = () => { if (hasText()) toggleAuto(); else { renderSugg(); openSheet('#suggSheet'); } };
+$('#suggBtn').onclick = async () => { await loadWords(); if (hasText()) toggleAuto(); else { renderSugg(); openSheet('#suggSheet'); } };
 $('#suggBtn').addEventListener('contextmenu', e => { e.preventDefault(); renderSugg(); openSheet('#suggSheet'); });
 
 // ---------------------------------------------------------------- barra
@@ -753,7 +778,7 @@ document.addEventListener('keydown', e => {
 });
 
 // ---------------------------------------------------------------- arranque
-applyTheme();
+applyTheme(); setTool(S.tool || 'word', true);
 (async () => {
   try { (await idb.all() || []).forEach(setCustom); } catch (e) { /* sin IndexedDB: solo páginas originales */ }
   render();
