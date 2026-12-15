@@ -92,13 +92,14 @@ function render(dir = 0) {
   sel = -1; drawBoxes(); renderBank();
   const i = AMUDIM.indexOf(a);
   $('#amudSel').value = a;
-  $('#prevBtn').disabled = i === 0; $('#nextBtn').disabled = i === AMUDIM.length - 1;
   updateSuggBtn(); updateUndo();
-  if (AMUDIM[i + 1]) { const p = new Image(); p.src = srcOf(AMUDIM[i + 1]); }
-  if (dir) $('#sheet').animate([{ transform: `translateX(${dir * 46}px) scale(.985)`, opacity: 0 }, { transform: 'none', opacity: 1 }],
-    { duration: 620, easing: 'cubic-bezier(.34,1.3,.64,1)' });
+  [AMUDIM[i + 1], AMUDIM[i - 1]].forEach(n => { if (n) { const p = new Image(); p.src = srcOf(n); } }); // precargar vecinas
+  // libro hebreo: la hoja siguiente entra desde la izquierda
+  if (dir) pageEls().forEach(el => el.animate([{ transform: `translateX(${-dir * 60}px) scale(.985)`, opacity: 0 }, { transform: 'none', opacity: 1 }],
+    { duration: 620, easing: 'cubic-bezier(.34,1.3,.64,1)' }));
   if (!$('#suggSheet').hidden) renderSugg();
 }
+const pageEls = () => [$('#sheet'), $('#bank')].filter(el => !el.hidden);
 function drawBoxes(popLast = false) {
   const ov = $('#overlay'), [W, H] = dim();
   ov.querySelectorAll('.box:not(.temp)').forEach(b => b.remove());
@@ -242,7 +243,7 @@ ov.addEventListener('pointerdown', e => {
   getLum();
 });
 ov.addEventListener('pointermove', e => {
-  if (!ptr || e.pointerId !== ptr.id) return;
+  if (!ptr || e.pointerId !== ptr.id || (sw && sw.active)) return;
   const p = imgPoint(e), moved = Math.hypot(p.sx - ptr.p0.sx, p.sy - ptr.p0.sy);
   const [W, H] = dim();
   if (ptr.mode === 'tap' && moved > 10) { clearTimeout(ptr.lp); ptr.mode = ptr.canDraw ? 'draw' : 'scroll'; }
@@ -297,6 +298,72 @@ ov.addEventListener('pointerup', async e => {
   pushUndo(); boxes().push(roundBox(r)); save(); drawBoxes(true); renderBank();
   if (navigator.vibrate) navigator.vibrate(6);
 });
+// ---------------------------------------------------------------- pasar de hoja deslizando (como un libro en hebreo)
+// Deslizar hacia la derecha = hoja siguiente; hacia la izquierda = anterior. La hoja sigue al dedo y rebota.
+let sw = null;
+const zoomed = () => window.visualViewport && visualViewport.scale > 1.05;
+function setX(x) { pageEls().forEach(el => { el.style.transform = x ? `translateX(${x}px) rotate(${x / 90}deg)` : ''; }); }
+const stage = $('#stage');
+stage.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse' || open.length || zoomed()) return;
+  sw = { id: e.pointerId, x0: e.clientX, y0: e.clientY, active: false, hist: [[e.timeStamp, e.clientX]] };
+});
+stage.addEventListener('pointermove', e => {
+  if (!sw || e.pointerId !== sw.id) return;
+  const dx = e.clientX - sw.x0, dy = e.clientY - sw.y0;
+  if (!sw.active) {
+    if (ptr && /move|resize|draw/.test(ptr.mode) && ptr.mode !== 'draw-wait') { sw = null; return; } // está editando un recuadro
+    if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      sw.active = true; sw.x0 = e.clientX; // arranca sin salto
+      if (ptr) { clearTimeout(ptr.lp); if (ptr.temp) ptr.temp.remove(); ptr = null; }
+      if (sel >= 0) select(-1);
+      pageEls().forEach(el => el.getAnimations().forEach(a => a.cancel()));
+    } else if (Math.abs(dy) > 14) { sw = null; return; }
+    else return;
+  }
+  const i = AMUDIM.indexOf(S.amud), d = e.clientX - sw.x0;
+  const target = AMUDIM[i + (d > 0 ? 1 : -1)];
+  sw.dx = target ? d : d * 0.28; // resistencia en la primera y la última hoja
+  sw.hist.push([e.timeStamp, e.clientX]); if (sw.hist.length > 6) sw.hist.shift();
+  setX(sw.dx);
+});
+stage.addEventListener('touchmove', e => { if (sw && sw.active) e.preventDefault(); }, { passive: false });
+const endSwipe = () => {
+  const s = sw; sw = null; if (!s || !s.active) return;
+  const dx = s.dx || 0, [t0, x0] = s.hist[0], [t1, x1] = s.hist[s.hist.length - 1];
+  const v = (x1 - x0) / Math.max(1, t1 - t0); // px por ms
+  const i = AMUDIM.indexOf(S.amud), dir = dx > 0 ? 1 : -1, target = AMUDIM[i + dir];
+  const go = target && (Math.abs(dx) > innerWidth * 0.22 || (Math.abs(v) > 0.45 && Math.sign(v) === dir));
+  const els = pageEls();
+  if (!go) { // vuelve con resorte
+    els.forEach(el => { const from = el.style.transform; el.style.transform = ''; el.animate([{ transform: from }, { transform: 'none' }], { duration: 560, easing: 'cubic-bezier(.34,1.45,.64,1)' }); });
+    if (!target && Math.abs(dx) > 30) toast(dir > 0 ? 'Es la última hoja' : 'Es la primera hoja', 1400);
+    return;
+  }
+  const out = dir * innerWidth * 1.1;
+  els.forEach(el => { const from = el.style.transform; el.animate([{ transform: from }, { transform: `translateX(${out}px) rotate(${out / 90}deg)`, opacity: .4 }],
+    { duration: 210, easing: 'cubic-bezier(.4,0,.9,.6)', fill: 'forwards' }); });
+  S.amud = target; save(); // el cambio no depende de que termine la animación
+  setTimeout(() => {
+    els.forEach(el => { el.getAnimations().forEach(a => a.cancel()); el.style.transform = ''; });
+    render(0); scrollTo({ top: 0 });
+    pageEls().forEach(el => el.animate([{ transform: `translateX(${-dir * innerWidth * 0.45}px)`, opacity: .3 }, { transform: 'none', opacity: 1 }],
+      { duration: 620, easing: 'cubic-bezier(.3,1.25,.6,1)' }));
+  }, 200);
+  if (navigator.vibrate) try { navigator.vibrate(5); } catch (e) {}
+};
+stage.addEventListener('pointerup', endSwipe);
+stage.addEventListener('pointercancel', endSwipe);
+// trackpad (dos dedos de costado) en la computadora
+let wheelAcc = 0, wheelLock = 0, wheelT = 0;
+addEventListener('wheel', e => {
+  if (open.length || Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+  if (Date.now() < wheelLock) return;
+  wheelAcc += e.deltaX;
+  if (Math.abs(wheelAcc) > 140) { step(wheelAcc < 0 ? 1 : -1); wheelAcc = 0; wheelLock = Date.now() + 700; }
+  clearTimeout(wheelT); wheelT = setTimeout(() => { wheelAcc = 0; }, 200);
+}, { passive: true });
+
 function deleteSel() {
   if (sel < 0) return;
   pushUndo(); boxes().splice(sel, 1); save(); sel = -1; drawBoxes(); renderBank(); updateSuggBtn();
@@ -359,8 +426,13 @@ async function composePage(a) {
   // recortes para el banco (antes de tapar)
   const crops = items.map(b => { const cc = document.createElement('canvas'); cc.width = Math.max(1, b.w); cc.height = Math.max(1, b.h); cc.getContext('2d').drawImage(img, b.x, b.y, b.w, b.h, 0, 0, b.w, b.h); return cc; });
   // tapar + numerar
+  const lw = Math.max(2, Math.round(W / 700)), rad = Math.max(3, lw * 2);
   list.forEach((b, k) => {
     x.fillStyle = '#fff'; x.fillRect(b.x, b.y, b.w, b.h);
+    // cuadro para completar: borde fino y redondeado
+    x.strokeStyle = '#444'; x.lineWidth = lw; x.beginPath();
+    if (x.roundRect) x.roundRect(b.x + lw / 2, b.y + lw / 2, b.w - lw, b.h - lw, rad); else x.rect(b.x + lw / 2, b.y + lw / 2, b.w - lw, b.h - lw);
+    x.stroke();
     if (S.numbers) {
       const fs = Math.round(clamp(Math.min(b.h * .62, b.w * .7), 12, 60));
       x.fillStyle = '#333'; x.font = `700 ${fs}px Arial, sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle';
@@ -667,9 +739,7 @@ $('#suggBtn').addEventListener('contextmenu', e => { e.preventDefault(); renderS
 // ---------------------------------------------------------------- barra
 $('#amudSel').innerHTML = AMUDIM.map(a => `<option value="${a}">${label(a)}</option>`).join('');
 $('#amudSel').onchange = e => goAmud(e.target.value);
-const step = d => goAmud(AMUDIM[AMUDIM.indexOf(S.amud) + d]);
-$('#prevBtn').onclick = () => step(-1);
-$('#nextBtn').onclick = () => step(1);
+function step(d) { goAmud(AMUDIM[AMUDIM.indexOf(S.amud) + d]); }
 $('#undoBtn').onclick = undo;
 $('#pdfBtn').onclick = () => { $('#dlOneLabel').innerHTML = `El amud <bdi dir="rtl">${label(S.amud)}</bdi> que estás viendo`; openSheet('#dlSheet'); };
 $$('[data-dl]').forEach(b => b.onclick = () => { closeSheet(); setTimeout(() => downloadPdf(b.dataset.dl), 300); });
@@ -678,8 +748,8 @@ document.addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
   else if ((e.key === 'Delete' || e.key === 'Backspace') && sel >= 0) { e.preventDefault(); deleteSel(); }
   else if (e.key === 'Escape') { if (open.length) closeSheet(); else select(-1); }
-  else if (e.key === 'PageDown') step(1);
-  else if (e.key === 'PageUp') step(-1);
+  else if (e.key === 'PageDown' || e.key === 'ArrowLeft') step(1);   // como un libro en hebreo: avanzar hacia la izquierda
+  else if (e.key === 'PageUp' || e.key === 'ArrowRight') step(-1);
 });
 
 // ---------------------------------------------------------------- arranque
