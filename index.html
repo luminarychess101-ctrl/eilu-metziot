@@ -24,7 +24,6 @@
 </head>
 <body>
 
-<!-- Barra única: en la computadora arriba, en el celular abajo (al alcance del pulgar) -->
 <!-- Barra: cápsulas flotantes de vidrio, arriba en celular y computadora -->
 <header id="bar">
   <div class="cap">
@@ -45,11 +44,17 @@
   </div>
 
   <div class="cap">
+    <button id="styleBtn" class="ib wide-only" title="Estilo de los recuadros" aria-label="Estilo de los recuadros">
+      <svg viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 100 17c1.2 0 1.8-.8 1.8-1.7 0-1.3-1-1.5-1-2.6 0-.9.7-1.5 1.7-1.5h2A4 4 0 0020.500 10.600C20.300 6.600 16.600 3.500 12 3.500z"/><path d="M8 11h.01M11 7.500h.01M15.500 8.500h.01"/></svg>
+    </button>
     <button id="suggBtn" class="ib" title="Tapar las palabras sugeridas" aria-label="Sugerencias" aria-pressed="false">
       <svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 00-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0012 3z"/></svg>
     </button>
     <button id="undoBtn" class="ib" title="Deshacer (Ctrl+Z)" aria-label="Deshacer">
       <svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/></svg>
+    </button>
+    <button id="undoAllBtn" class="ib" title="Deshacer todo en esta página" aria-label="Deshacer todo">
+      <svg viewBox="0 0 24 24"><path d="M12 14L7 9l5-5"/><path d="M7 14L2 9l5-5"/><path d="M7 9h8.500a5.500 5.500 0 010 11H12"/></svg>
     </button>
     <button id="pdfBtn" class="ib solid" title="Descargar PDF" aria-label="Descargar PDF" aria-haspopup="menu">
       <svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg>
@@ -73,6 +78,7 @@
 <!-- Píldora flotante del recuadro elegido -->
 <div id="boxPill" class="glass" hidden>
   <span id="boxNum"></span>
+  <button id="boxStyle" type="button" class="soft">Estilo</button>
   <button id="boxDel" type="button">Quitar</button>
 </div>
 
@@ -87,7 +93,39 @@
     <button class="row-btn" data-dl="all"><b>Todas juntas</b><small>Un solo PDF con los 19 amudim</small></button>
     <button class="row-btn" data-dl="each"><b>Todas por separado</b><small>Un PDF por amud (19 archivos)</small></button>
   </div>
+  <div class="group">
+    <label class="row"><span>Agregar hoja de respuestas<small>Una hoja más por amud, con cada número y su palabra</small></span><span class="switch"><input type="checkbox" id="optKey"><i></i></span></label>
+  </div>
   <button class="cancel" data-close>Cancelar</button>
+</section>
+
+<section id="styleSheet" class="sheet" hidden aria-label="Estilo de los recuadros">
+  <div class="grab"></div>
+  <div class="sheet-head"><h3>Estilo de los recuadros</h3><button class="done" data-close>Listo</button></div>
+  <div class="preview"><canvas id="stylePrev"></canvas></div>
+  <div class="sheet-body">
+    <div class="kinds" id="kinds" role="radiogroup" aria-label="Tipo">
+      <button data-kind="box"><i class="k-box">1</i>Recuadro</button>
+      <button data-kind="dash"><i class="k-dash">1</i>Punteado</button>
+      <button data-kind="line"><i class="k-line">1</i>Línea</button>
+      <button data-kind="fill"><i class="k-fill">1</i>Gris</button>
+      <button data-kind="none"><i class="k-none">1</i>Sin cuadro</button>
+    </div>
+    <p class="gl">Cuadro</p>
+    <div class="group">
+      <label class="row sl"><span>Tamaño</span><input type="range" data-st="size" min="70" max="140" step="5"><output></output></label>
+      <label class="row sl"><span>Grosor</span><input type="range" data-st="lw" min="50" max="400" step="25"><output></output></label>
+      <label class="row sl"><span>Esquinas</span><input type="range" data-st="round" min="0" max="100" step="5"><output></output></label>
+    </div>
+    <p class="gl">Número</p>
+    <div class="group">
+      <label class="row"><span>Mostrar el número</span><span class="switch"><input type="checkbox" id="stNum"><i></i></span></label>
+      <label class="row sl"><span>Tamaño</span><input type="range" data-st="num" min="50" max="160" step="5"><output></output></label>
+      <div class="row"><span>Lugar</span><div class="seg wide two" data-seg="pos" role="radiogroup" aria-label="Lugar del número"><span class="bubble"></span><button data-v="c">Centro</button><button data-v="r">Esquina</button></div></div>
+      <div class="row"><span>Tipo</span><div class="seg wide" data-seg="fmt" role="radiogroup" aria-label="Tipo de número"><span class="bubble"></span><button data-v="1">1</button><button data-v="(1)">(1)</button><button data-v="א">א</button></div></div>
+    </div>
+    <button class="cancel" id="stReset">Volver al estilo original</button>
+  </div>
 </section>
 
 <section id="setSheet" class="sheet tall" hidden aria-label="Ajustes">
@@ -106,10 +144,11 @@
 
     <p class="gl">Ejercicio</p>
     <div class="group">
-      <label class="row"><span>Numerar los recuadros<small>1, 2, 3… en cada palabra tapada</small></span><span class="switch"><input type="checkbox" id="optNum"><i></i></span></label>
+      <button class="row" id="styleRow"><span>Estilo de los recuadros<small>Con o sin cuadro, tamaño, grosor y números</small></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
       <label class="row"><span>Banco de palabras<small>Las palabras tapadas, en desorden, debajo de la hoja</small></span><span class="switch"><input type="checkbox" id="optBank"><i></i></span></label>
       <button class="row" id="suggListBtn"><span>Ver la lista de palabras sugeridas<small>Las 20 palabras clave de este amud, en su frase</small></span></button>
-      <button class="row danger" id="clearBtn2"><span>Destapar toda esta página</span></button>
+      <button class="row danger" id="clearBtn2"><span>Deshacer todo en esta página</span></button>
+      <button class="row danger" id="clearAll"><span>Deshacer todo en los 19 amudim</span></button>
     </div>
 
     <p class="gl">Páginas</p>

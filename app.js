@@ -32,6 +32,8 @@ const KEY = 'eiluMetziot.v3';
 let S;
 try { S = JSON.parse(localStorage.getItem(KEY)); } catch (e) { S = null; }
 S = Object.assign({ amud: '24b', boxes: {}, cboxes: {}, done: {}, theme: 'auto', numbers: true, bank: true, tool: 'word' }, S || {});
+const STYLE0 = { kind: 'box', size: 100, lw: 100, round: 10, num: 100, pos: 'c', fmt: '1' };
+S.style = Object.assign({}, STYLE0, S.style);
 if (S.pages !== 'jt1') { S.boxes = {}; S.pages = 'jt1'; } // páginas nuevas: los recuadros viejos no coinciden
 if (!AMUDIM.includes(S.amud)) S.amud = '24b';
 S.cboxes = S.cboxes || {};
@@ -75,10 +77,10 @@ const pushUndo = (a = S.amud) => { undoStack.push({ a, c: isCustom(a), list: JSO
 function undo() {
   const u = undoStack.pop(); if (!u) return;
   (u.c ? S.cboxes : S.boxes)[u.a] = JSON.parse(u.list); save(); sel = -1;
-  if (u.a !== S.amud) goAmud(u.a); else { drawBoxes(); renderBank(); }
+  if (u.a !== S.amud) goAmud(u.a); else { drawBoxes(); renderBank(); updateSuggBtn(); }
   updateUndo();
 }
-const updateUndo = () => { $('#undoBtn').disabled = !undoStack.length; };
+const updateUndo = () => { $('#undoBtn').disabled = !undoStack.length; $('#undoAllBtn').disabled = !boxes().length; };
 
 // ---------------------------------------------------------------- tema
 const mq = matchMedia('(prefers-color-scheme: dark)');
@@ -123,7 +125,46 @@ function render(dir = 0) {
   if (!$('#suggSheet').hidden) renderSugg();
 }
 const pageEls = () => [$('#sheet'), $('#bank')].filter(el => !el.hidden);
-const numSize = b => Math.min(b.h * .78, b.w * .6, 46); // el número entra siempre en su cuadro
+// el recuadro b es lo que se borra; el marco se dibuja encima según el estilo elegido (igual en pantalla, vista previa y PDF)
+function hebNum(n) { let t = ''; for (; n >= 100; n -= 100) t += 'ק'; if (n === 15 || n === 16) return t + (n === 15 ? 'טו' : 'טז'); return t + ' יכלמנסעפצ'[Math.floor(n / 10)].trim() + ' אבגדהוזחט'[n % 10].trim(); }
+const numText = k => S.style.fmt === 'א' ? hebNum(k + 1) : S.style.fmt === '(1)' ? `(${k + 1})` : String(k + 1);
+function frameOf(b, k, W) {
+  const st = S.style, d = b.h * (st.size / 100 - 1) / 2, [rl, rr] = b.r || [3, 3];
+  const dl = d > 0 ? Math.min(d, rl) : d, dr = d > 0 ? Math.min(d, rr) : d; // a los costados crece solo hasta donde hay blanco
+  const f = { x: b.x - dl, y: b.y - d, w: Math.max(8, b.w + dl + dr), h: Math.max(6, b.h + 2 * d) };
+  f.lw = Math.max(1, W / 1100 * st.lw / 100);
+  f.rad = Math.min(f.h, f.w) / 2 * st.round / 100;
+  f.text = numText(k); f.corner = st.pos === 'r';
+  const row = Math.min(f.h, 60) * (f.corner ? .56 : .78) * st.num / 100;
+  f.fs = Math.max(4, Math.min(row, (f.h - 2 * f.lw - 3) / .74, (f.w - 2 * f.lw - 4) / (.62 * f.text.length))); // siempre entra en el cuadro
+  return f;
+}
+/** Marco y número en un canvas (vista previa y PDF). */
+function drawMark(x, b, k, W, outlineOnly) {
+  const f = frameOf(b, k, W), kind = outlineOnly ? 'box' : S.style.kind, l = f.lw;
+  const path = o => { x.beginPath(); if (x.roundRect) x.roundRect(f.x + o, f.y + o, f.w - 2 * o, f.h - 2 * o, Math.max(0, f.rad - o)); else x.rect(f.x + o, f.y + o, f.w - 2 * o, f.h - 2 * o); };
+  x.save(); x.strokeStyle = '#333'; x.lineWidth = l;
+  if (kind === 'fill') { x.globalCompositeOperation = 'multiply'; x.fillStyle = '#e4e4e4'; path(0); x.fill(); x.globalCompositeOperation = 'source-over'; }
+  if (kind === 'dash') x.setLineDash([l * 3, l * 2.4]);
+  if (kind === 'box' || kind === 'dash') { path(l / 2); x.stroke(); }
+  if (kind === 'line') { x.beginPath(); x.moveTo(f.x, f.y + f.h - l / 2); x.lineTo(f.x + f.w, f.y + f.h - l / 2); x.stroke(); }
+  if (S.numbers && !outlineOnly) {
+    x.fillStyle = '#161616'; x.font = `700 ${f.fs}px Arial, sans-serif`; x.direction = 'ltr'; x.textBaseline = 'alphabetic';
+    const m = x.measureText(f.text), up = m.actualBoundingBoxAscent, dn = m.actualBoundingBoxDescent;
+    if (f.corner) { x.textAlign = 'right'; x.fillText(f.text, f.x + f.w - l - f.h * .1, f.y + l + f.h * .08 + up); }
+    else { x.textAlign = 'center'; x.fillText(f.text, f.x + f.w / 2, f.y + f.h / 2 + (up - dn) / 2); }
+  }
+  x.restore();
+}
+/** Lo mismo en la página en pantalla. */
+function paintFrame(d, b, k) {
+  const [W] = dim(), f = frameOf(b, k, W), cq = v => v / W * 100 + 'cqw', kind = S.style.kind, line = `max(.6px, ${cq(f.lw)})`;
+  let e = d.querySelector('.fr'); if (!e) { e = document.createElement('div'); d.prepend(e); }
+  e.className = 'fr f-' + kind + (f.corner ? ' corner' : ''); e.textContent = '';
+  Object.assign(e.style, { left: cq(f.x - b.x), top: cq(f.y - b.y), width: cq(f.w), height: cq(f.h), borderRadius: kind === 'line' ? 0 : cq(f.rad),
+    borderStyle: kind === 'dash' ? 'dashed' : 'solid', borderWidth: kind === 'box' || kind === 'dash' ? line : kind === 'line' ? `0 0 ${line}` : 0, padding: f.corner ? `${cq(f.h * .06)} ${cq(f.h * .1)}` : 0 });
+  if (S.numbers) { const n = document.createElement('span'); n.className = 'num'; n.dir = 'ltr'; n.textContent = f.text; n.style.fontSize = cq(f.fs); e.append(n); }
+}
 function drawBoxes(popLast = false) {
   const ov = $('#overlay'), [W, H] = dim();
   ov.querySelectorAll('.box:not(.temp), .wipe').forEach(b => b.remove());
@@ -137,11 +178,11 @@ function drawBoxes(popLast = false) {
     if (!(popLast && k === boxes().length - 1) && !(k === sel)) d.style.animation = 'none';
     d.dataset.k = k;
     Object.assign(d.style, { left: b.x / W * 100 + '%', top: b.y / H * 100 + '%', width: b.w / W * 100 + '%', height: b.h / H * 100 + '%' });
-    if (S.numbers) { const n = document.createElement('span'); n.className = 'num'; n.textContent = k + 1; n.style.fontSize = numSize(b) / W * 100 + 'cqw'; d.append(n); }
+    paintFrame(d, b, k);
     if (k === sel) ['tl', 'tr', 'bl', 'br'].forEach(c => { const h = document.createElement('span'); h.className = 'h ' + c; h.dataset.h = c; d.append(h); });
     ov.append(d);
   });
-  placePill();
+  placePill(); updateUndo();
 }
 function placePill() {
   const pill = $('#boxPill');
@@ -292,7 +333,9 @@ function wordsBox(line, i, j) {
     else if (c < x1 + h * .45 && c >= x1 && v.x + v.w < x2 - (x2 - x1) * .4) { x1 = Math.ceil(v.x + v.w) + 1; nl = 1; }
   }
   const pad = g => g ? clamp(Math.floor((g[1] - g[0] + 1) / 2) - 1, 0, Math.round(h * .1)) : 0; // nunca más de medio espacio
-  return bandBox(line, x1 - (nl ? 0 : pad(gl)), x2 + (nr ? 0 : pad(gr)));
+  const pL = nl ? 0 : pad(gl), pR = nr ? 0 : pad(gr);
+  const room = (g, n, p) => g && !n ? Math.max(0, Math.floor((g[1] - g[0] + 1) / 2) - 1 - p) : 0; // lo que el marco puede crecer sin pisar
+  return { ...bandBox(line, x1 - pL, x2 + pR), r: [room(gl, nl, pL), room(gr, nr, pR)] };
 }
 /** Recuadro a la altura del renglón entre x1 y x2, más lo que hay que borrar afuera (puntas de letras de esas palabras). */
 function bandBox(line, x1, x2) {
@@ -335,14 +378,14 @@ function fitArea(a, r, start) {
 /** Los recuadros guardados con el estilo anterior pasan al parejo (una vez por amud). */
 async function refit(a) {
   const id = (isCustom(a) ? 'c' : '') + a; S.fit = S.fit || {};
-  if (S.fit[id] === 3) return false;
+  if (S.fit[id] === 4) return false;
   const list = boxes(a);
   if (list.length) {
     await Promise.all([loadWords(a), getLum(a)]);
     if (!pageWords(a).length || lum.src !== srcOf(a)) return false;
     list.forEach((b, k) => { const f = fitArea(a, b); if (f.length === 1) list[k] = roundBox({ ...f[0], s: b.s }); });
   }
-  S.fit[id] = 3; save(); return list.length > 0;
+  S.fit[id] = 4; save(); return list.length > 0;
 }
 const covered = (w, list) => list.some(b => { const cx = w.x + w.w / 2, cy = w.y + w.h * .55; return cx > b.x && cx < b.x + b.w && cy > b.y - 4 && cy < b.y + b.h + 4; });
 /** Recorte de la palabra para el banco: el recuadro más las puntas de sus letras, sin nada de las vecinas. */
@@ -361,7 +404,7 @@ function imgPoint(e) {
   const r = ov.getBoundingClientRect(), [W, H] = dim();
   return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H, sx: e.clientX, sy: e.clientY, k: W / r.width };
 }
-const roundBox = r => ({ x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.w), h: Math.round(r.h), ...(r.m ? { m: r.m } : {}), ...(r.s ? { s: 1 } : {}) });
+const roundBox = r => ({ x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.w), h: Math.round(r.h), ...(r.m ? { m: r.m } : {}), ...(r.r ? { r: r.r } : {}), ...(r.s ? { s: 1 } : {}) });
 function boxAtScreen(sx, sy, pad) { // con margen extra para el dedo
   let best = -1, bd = Infinity;
   $$('#overlay .box:not(.temp)').forEach(el => {
@@ -417,6 +460,7 @@ ov.addEventListener('touchmove', e => { if (ptr && /draw|move|resize/.test(ptr.m
 function moveEl(k) {
   const el = $(`#overlay .box[data-k="${k}"]`), b = boxes()[k], [W, H] = dim(); if (!el) return;
   Object.assign(el.style, { left: b.x / W * 100 + '%', top: b.y / H * 100 + '%', width: b.w / W * 100 + '%', height: b.h / H * 100 + '%' });
+  paintFrame(el, b, k);
   placePill();
 }
 ov.addEventListener('pointercancel', () => { if (ptr) { clearTimeout(ptr.lp); if (ptr.temp) ptr.temp.remove(); } ptr = null; ov.classList.remove('drawing'); });
@@ -426,7 +470,7 @@ ov.addEventListener('pointerup', async e => {
   if (P.mode === 'move' || P.mode === 'resize') {
     const a = S.amud, k = sel, b = boxes()[k]; await Promise.all([getLum(), loadWords()]);
     if (a !== S.amud || sel !== k) return;
-    const f = fitArea(a, b); b.m = undefined;
+    const f = fitArea(a, b); b.m = b.r = undefined;
     boxes()[k] = roundBox(f.length === 1 ? { ...f[0], s: b.s } : b); save(); drawBoxes(); renderBank(); return; }
   if (P.mode === 'move-wait') { select(-1); return; }          // tocar el elegido = soltarlo
   if (P.mode === 'scroll') return;
@@ -559,19 +603,19 @@ async function deflate(bytes) {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 /** Arma la hoja: daf con recuadros (numerados) + banco de palabras abajo. */
-async function composePage(a) {
+async function composePage(a, key) {
   await refit(a).catch(() => {});
   const img = await loadImg(a), list = boxes(a);
   const W = img.naturalWidth, H = img.naturalHeight;
-  const useBank = S.bank && list.length;
+  const useBank = (S.bank || key) && list.length; // key = hoja de respuestas
   // medidas del banco: renglones de recortes, de derecha a izquierda
   const unit = Math.max(26, Math.round(W / 62)), pad = Math.round(unit * .5), sq = Math.round(unit * 1.05), M = Math.round(W * .03);
-  const items = useBank ? shuffledOrder(list.length, a + list.length).map(k => list[k]) : [];
+  const order = !useBank ? [] : key ? [...list.keys()] : shuffledOrder(list.length, a + list.length);
   const rows = []; let row = [], rowW = 0;
-  for (const b of items) {
-    const crop = cropOf(img, b), sc = unit * (b.m ? 1.6 : 1.15) / crop.height, iw = sq + pad + crop.width * sc + pad * 2.2;
+  for (const k of order) {
+    const b = list[k], crop = cropOf(img, b), sc = unit * (b.m ? 1.6 : 1.15) / crop.height, iw = sq + pad + crop.width * sc + pad * 2.2;
     if (row.length && rowW + iw > W - 2 * M) { rows.push(row); row = []; rowW = 0; }
-    row.push({ crop, sc, iw }); rowW += iw;
+    row.push({ crop, sc, iw, k }); rowW += iw;
   }
   if (row.length) rows.push(row);
   const rowH = Math.round(unit * 2.1), bankH = useBank ? Math.round(unit * 3) + rows.length * rowH + M : 0;
@@ -580,33 +624,23 @@ async function composePage(a) {
   x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
   x.drawImage(img, 0, 0);
   // tapar + numerar
-  const lw = Math.max(1.5, W / 1100), rad = lw * 1.5;
-  x.fillStyle = '#fff'; list.forEach(b => (b.m || []).forEach(q => x.fillRect(...q)));
-  list.forEach((b, k) => {
-    x.fillStyle = '#fff'; x.fillRect(b.x, b.y, b.w, b.h);
-    // cuadro para completar: borde fino y redondeado
-    x.strokeStyle = '#444'; x.lineWidth = lw; x.beginPath();
-    if (x.roundRect) x.roundRect(b.x + lw / 2, b.y + lw / 2, b.w - lw, b.h - lw, rad); else x.rect(b.x + lw / 2, b.y + lw / 2, b.w - lw, b.h - lw);
-    x.stroke();
-    if (S.numbers) {
-      const fs = Math.round(numSize(b));
-      x.fillStyle = '#333'; x.font = `700 ${fs}px Arial, sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle';
-      x.fillText(String(k + 1), b.x + b.w / 2, b.y + b.h / 2 + fs * .04);
-    }
-  });
+  x.fillStyle = '#fff';
+  if (!key) list.forEach(b => { x.fillRect(b.x, b.y, b.w, b.h); (b.m || []).forEach(q => x.fillRect(...q)); });
+  list.forEach((b, k) => drawMark(x, b, k, W, key));
   if (useBank) {
     let y = H + Math.round(unit * 1.2);
     x.strokeStyle = '#999'; x.lineWidth = Math.max(1, unit / 18);
     x.beginPath(); x.moveTo(M, y); x.lineTo(W - M, y); x.stroke();
     x.fillStyle = '#333'; x.font = `600 ${Math.round(unit * .8)}px Arial, sans-serif`; x.textAlign = 'left'; x.textBaseline = 'middle';
-    x.fillText('Banco de palabras — escribí el número de cada palabra en su cuadradito', M, y + unit * .9);
+    x.fillText(key ? 'Respuestas' : 'Banco de palabras — escribí el número de cada palabra en su cuadradito', M, y + unit * .9);
     y += Math.round(unit * 1.8);
     rows.forEach(r => {
       let cx = W - M; // de derecha a izquierda
-      r.forEach(({ crop, sc, iw }) => {
+      r.forEach(({ crop, sc, iw, k }) => {
         const cw = crop.width * sc, ch = crop.height * sc, cy = y + (rowH - ch) / 2;
         x.lineWidth = Math.max(1.5, unit / 14); x.strokeStyle = '#555';
         x.strokeRect(cx - sq, y + (rowH - sq) / 2, sq, sq);
+        if (key) { x.fillStyle = '#161616'; x.font = `700 ${Math.round(sq * .56)}px Arial, sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(numText(k), cx - sq / 2, y + rowH / 2 + 1, sq * .86); }
         x.drawImage(crop, cx - sq - pad - cw, cy, cw, ch);
         cx -= iw;
       });
@@ -615,8 +649,8 @@ async function composePage(a) {
   }
   return c;
 }
-async function pageImage(a) {
-  const c = await composePage(a), W = c.width, H = c.height;
+async function pageImage(a, key) {
+  const c = await composePage(a, key), W = c.width, H = c.height;
   const x = c.getContext('2d', { willReadFrequently: true });
   if ('CompressionStream' in window) {
     const d = x.getImageData(0, 0, W, H).data, g = new Uint8Array(W * H);
@@ -660,8 +694,9 @@ async function downloadPdf(mode) {
     const imgs = [], singles = [];
     for (let i = 0; i < list.length; i++) {
       busy(list.length > 1 ? `Armando el PDF… ${i + 1} de ${list.length}` : 'Armando el PDF…');
-      const im = await pageImage(list[i]);
-      if (mode === 'each') singles.push({ name: pageName(list[i]), blob: buildPdf([im]) }); else imgs.push(im);
+      const im = [await pageImage(list[i])];
+      if (S.key && boxes(list[i]).length) im.push(await pageImage(list[i], true));
+      if (mode === 'each') singles.push({ name: pageName(list[i]), blob: buildPdf(im) }); else imgs.push(...im);
     }
     busy();
     if (mode === 'all') await saveFile(buildPdf(imgs), 'Bava Metzia - Eilu Metziot (completo).pdf');
@@ -705,7 +740,7 @@ $$('.sheet').forEach(sh => { // arrastrar hacia abajo para cerrar (celular)
 // ---------------------------------------------------------------- ajustes
 function renderSettings() {
   applyTheme();
-  $('#optNum').checked = S.numbers; $('#optBank').checked = S.bank;
+  $('#optBank').checked = S.bank;
   const pl = $('#pageList'); pl.innerHTML = '';
   AMUDIM.forEach(a => {
     const r = document.createElement('div'); r.className = 'pg';
@@ -722,7 +757,48 @@ function renderSettings() {
 $$('#themeSeg button').forEach(b => b.onclick = () => { S.theme = b.dataset.theme; save(); applyTheme(); });
 $$('#toolSeg button').forEach(b => b.onclick = () => { setTool(b.dataset.tool); toast(b.dataset.tool === 'area' ? 'Área: arrastrá para tapar' : 'Palabra: tocá una palabra para taparla', 1500); });
 addEventListener('resize', () => { moveBubble($('#toolSeg'), true); moveBubble($('#themeSeg'), true); });
-$('#optNum').onchange = e => { S.numbers = e.target.checked; save(); drawBoxes(); };
+$('#optKey').checked = !!S.key;
+$('#optKey').onchange = e => { S.key = e.target.checked; save(); };
+
+// ---------------------------------------------------------------- estilo de los recuadros (con vista previa)
+function drawPreview() {
+  const img = $('#dafImg'), c = $('#stylePrev'), [W, H] = dim();
+  let list = boxes().map((b, k) => ({ b, k })), focus = list[Math.min(1, list.length - 1)];
+  if (!focus && lum && lum.src === srcOf() && hasText()) { // todavía no hay nada tapado: se muestra con palabras de ejemplo
+    const ws = gemaraWords(S.amud), m = Math.floor(ws.length / 2);
+    list = [m, m + 2, m + 5, m + 8].filter(i => ws[i]).map((i, k) => ({ b: roundBox(boxOfWord(S.amud, ws[i])), k })); focus = list[0];
+  }
+  c.parentElement.hidden = !focus || !img.naturalWidth; if (c.parentElement.hidden) return;
+  const w = Math.min(560, W), h = 150, x0 = Math.round(clamp(focus.b.x + focus.b.w / 2 - w / 2, 0, W - w)), y0 = Math.round(clamp(focus.b.y + focus.b.h / 2 - h / 2, 0, H - h));
+  c.width = w * 2; c.height = h * 2;
+  const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.setTransform(2, 0, 0, 2, -x0 * 2, -y0 * 2);
+  x.fillStyle = '#fff'; x.fillRect(x0, y0, w, h); x.drawImage(img, x0, y0, w, h, x0, y0, w, h); x.fillStyle = '#fff';
+  list.forEach(({ b }) => { x.fillRect(b.x, b.y, b.w, b.h); (b.m || []).forEach(q => x.fillRect(...q)); });
+  list.forEach(({ b, k }) => drawMark(x, b, k, W));
+}
+function renderStyle(instant) {
+  const st = S.style;
+  $$('#kinds button').forEach(b => { const on = b.dataset.kind === st.kind; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
+  $$('[data-st]').forEach(r => { const v = st[r.dataset.st]; r.value = v; r.style.setProperty('--p', (v - r.min) / (r.max - r.min) * 100 + '%'); r.nextElementSibling.textContent = v + '%'; });
+  $('#stNum').checked = S.numbers;
+  const off = (key, v) => $(`[data-st="${key}"]`).closest('.row').classList.toggle('off', v);
+  off('size', st.kind === 'none'); off('lw', st.kind === 'none' || st.kind === 'fill'); off('round', st.kind === 'none' || st.kind === 'line'); off('num', !S.numbers);
+  $$('[data-seg]').forEach(g => { g.closest('.row').classList.toggle('off', !S.numbers);
+    g.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === st[g.dataset.seg])); moveBubble(g, instant); });
+  drawPreview();
+}
+let styleRaf = 0;
+function styleChanged() { save(); renderStyle(); cancelAnimationFrame(styleRaf); styleRaf = requestAnimationFrame(() => drawBoxes()); }
+async function openStyle() {
+  const go = () => { openSheet('#styleSheet'); renderStyle(true); Promise.all([getLum(), loadWords()]).then(drawPreview).catch(() => {}); };
+  if (open.length) { closeSheet(); setTimeout(go, 280); } else go();
+}
+$$('#kinds button').forEach(b => b.onclick = () => { S.style.kind = b.dataset.kind; styleChanged(); });
+$$('[data-st]').forEach(r => r.oninput = () => { S.style[r.dataset.st] = +r.value; styleChanged(); });
+$$('[data-seg] button').forEach(b => b.onclick = () => { S.style[b.parentElement.dataset.seg] = b.dataset.v; styleChanged(); });
+$('#stNum').onchange = e => { S.numbers = e.target.checked; styleChanged(); };
+$('#stReset').onclick = () => { S.style = { ...STYLE0 }; S.numbers = true; styleChanged(); };
+$('#styleBtn').onclick = $('#styleRow').onclick = $('#boxStyle').onclick = openStyle;
 $('#optBank').onchange = e => { S.bank = e.target.checked; save(); renderBank(); };
 $('#setBtn').onclick = () => { renderSettings(); openSheet('#setSheet'); requestAnimationFrame(() => moveBubble($('#themeSeg'), true)); };
 function clearPage() {
@@ -731,6 +807,15 @@ function clearPage() {
   toast(n === 1 ? 'Se destapó 1 palabra.' : `Se destaparon ${n} palabras.`, 6000, { label: 'Deshacer', run: undo });
 }
 $('#suggListBtn').onclick = () => { closeSheet(); setTimeout(() => { renderSugg(); openSheet('#suggSheet'); }, 280); };
+$('#undoAllBtn').onclick = clearPage;
+$('#clearAll').onclick = () => {
+  const n = [S.boxes, S.cboxes].reduce((t, o) => t + Object.values(o).reduce((q, l) => q + l.length, 0), 0);
+  closeSheet(); if (!n) return toast('No hay nada tapado');
+  const old = JSON.stringify([S.boxes, S.cboxes]);
+  const redraw = () => { save(); sel = -1; drawBoxes(); renderBank(); updateSuggBtn(); };
+  S.boxes = {}; S.cboxes = {}; redraw();
+  toast(`Se destaparon ${n} palabras en todos los amudim.`, 9000, { label: 'Deshacer', run: () => { [S.boxes, S.cboxes] = JSON.parse(old); redraw(); } });
+};
 $('#clearBtn2').onclick = () => { closeSheet(); setTimeout(clearPage, 300); };
 
 // ---------------------------------------------------------------- subir páginas (PDF o imagen)
