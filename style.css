@@ -104,9 +104,10 @@ body.tool-area #overlay { cursor: crosshair; touch-action: pinch-zoom; }
 #overlay.drawing { touch-action: none; }
 
 /* recuadro para completar: cuadro con borde fino y el número en el centro */
-.box { position: absolute; background: #fff; border: 1.5px solid #3a3a3a; border-radius: 4px;
+.box { position: absolute; background: #fff; border: max(.6px, .1cqw) solid #3a3a3a; border-radius: max(1px, .15cqw);
   display: flex; align-items: center; justify-content: center; animation: pop .32s var(--spring); }
-.box .num { font: 700 clamp(9px, 1.3cqw, 16px)/1 -apple-system, "Inter", "Segoe UI", Roboto, sans-serif; color: #161616; pointer-events: none; }
+.wipe { position: absolute; background: #fff; pointer-events: none; }
+.box .num { font: 700 1.2cqw/1 -apple-system, "Inter", "Segoe UI", Roboto, sans-serif; color: #161616; pointer-events: none; }
 .box.sel { border-color: var(--sel); outline: 2px solid var(--sel); outline-offset: 0; z-index: 3; box-shadow: 0 0 0 5px color-mix(in srgb, var(--sel) 16%, transparent); touch-action: none; }
 .box.temp { background: color-mix(in srgb, #fff 70%, transparent); border: 2px dashed var(--sel); animation: none; }
 .h { position: absolute; width: 36px; height: 36px; margin: -18px; display: grid; place-items: center; touch-action: none; z-index: 4; }
@@ -129,7 +130,7 @@ body.tool-area #overlay { cursor: crosshair; touch-action: pinch-zoom; }
 #bankItems { display: flex; flex-wrap: wrap; gap: 8px 10px; direction: rtl; }
 .bw { display: inline-flex; align-items: center; gap: 8px; padding: 5px 9px; border: 1px solid #e6e6e4; border-radius: 999px; animation: pop .3s var(--spring) both; }
 .bw i { width: 24px; height: 24px; border: 1.5px solid #c9c9c7; border-radius: 7px; flex: none; }
-.bw canvas { display: block; height: 28px; width: auto; }
+.bw canvas { display: block; height: 34px; width: auto; }
 
 /* ------------------------------------------------------------------ hojas (sheets) */
 #scrim { position: fixed; inset: 0; z-index: 40; background: var(--scrim); opacity: 0; transition: opacity .25s var(--out);

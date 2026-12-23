@@ -62,7 +62,7 @@ const srcOf = (a = S.amud) => CUSTOM[a] ? CUSTOM[a].url : `img/jt/${a}.png`;
 const WORDS = {};
 async function loadWords(a = S.amud) {
   if (CUSTOM[a]) return CUSTOM[a].words;
-  if (!WORDS[a]) { try { WORDS[a] = (await (await fetch(`img/jt/${a}.json`)).json()).map(([x, y, w, h, t]) => ({ x, y, w, h, t })); } catch (e) { WORDS[a] = []; } }
+  if (!WORDS[a]) { try { WORDS[a] = (await (await fetch(`img/jt/${a}.json`)).json()).map(([x, y, w, h, t]) => ({ x, y, w, h, t: t.replace(/\x10/g, 'נ') })); } catch (e) { WORDS[a] = []; } }
   return WORDS[a];
 }
 const pageWords = (a = S.amud) => CUSTOM[a] ? CUSTOM[a].words : (WORDS[a] || []);
@@ -115,6 +115,7 @@ function render(dir = 0) {
   const i = AMUDIM.indexOf(a);
   $('#amudSel').value = a;
   updateSuggBtn(); updateUndo(); loadWords(a);
+  refit(a).then(ch => { if (ch && a === S.amud) { drawBoxes(); renderBank(); } }).catch(() => {});
   [AMUDIM[i + 1], AMUDIM[i - 1]].forEach(n => { if (n) { const p = new Image(); p.src = srcOf(n); } }); // precargar vecinas
   // libro hebreo: la hoja siguiente entra desde la izquierda
   if (dir) pageEls().forEach(el => el.animate([{ transform: `translateX(${-dir * 60}px) scale(.985)`, opacity: 0 }, { transform: 'none', opacity: 1 }],
@@ -122,16 +123,21 @@ function render(dir = 0) {
   if (!$('#suggSheet').hidden) renderSugg();
 }
 const pageEls = () => [$('#sheet'), $('#bank')].filter(el => !el.hidden);
+const numSize = b => Math.min(b.h * .78, b.w * .6, 46); // el número entra siempre en su cuadro
 function drawBoxes(popLast = false) {
   const ov = $('#overlay'), [W, H] = dim();
-  ov.querySelectorAll('.box:not(.temp)').forEach(b => b.remove());
+  ov.querySelectorAll('.box:not(.temp), .wipe').forEach(b => b.remove());
+  boxes().forEach(b => (b.m || []).forEach(([x, y, w, h]) => {
+    const d = document.createElement('div'); d.className = 'wipe';
+    Object.assign(d.style, { left: x / W * 100 + '%', top: y / H * 100 + '%', width: w / W * 100 + '%', height: h / H * 100 + '%' }); ov.append(d);
+  }));
   boxes().forEach((b, k) => {
     const d = document.createElement('div');
     d.className = 'box' + (k === sel ? ' sel' : '');
     if (!(popLast && k === boxes().length - 1) && !(k === sel)) d.style.animation = 'none';
     d.dataset.k = k;
     Object.assign(d.style, { left: b.x / W * 100 + '%', top: b.y / H * 100 + '%', width: b.w / W * 100 + '%', height: b.h / H * 100 + '%' });
-    if (S.numbers) { const n = document.createElement('span'); n.className = 'num'; n.textContent = k + 1; d.append(n); }
+    if (S.numbers) { const n = document.createElement('span'); n.className = 'num'; n.textContent = k + 1; n.style.fontSize = numSize(b) / W * 100 + 'cqw'; d.append(n); }
     if (k === sel) ['tl', 'tr', 'bl', 'br'].forEach(c => { const h = document.createElement('span'); h.className = 'h ' + c; h.dataset.h = c; d.append(h); });
     ov.append(d);
   });
@@ -161,10 +167,10 @@ function goAmud(a) {
 // ---------------------------------------------------------------- detectar la palabra tocada
 let lum = null;
 async function loadImg(a = S.amud) { const img = new Image(); img.src = srcOf(a); await img.decode(); return img; }
-async function getLum() {
-  const src = srcOf();
+async function getLum(a = S.amud) {
+  const src = srcOf(a);
   if (lum && lum.src === src) return lum;
-  const img = await loadImg();
+  const img = await loadImg(a);
   const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
   const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0);
   const d = x.getImageData(0, 0, c.width, c.height).data;
@@ -218,21 +224,135 @@ function wordAt(px, py, tol) {
     const d = Math.hypot(dx, dy);
     if (d <= tol && d < bd) { bd = d; best = w; }
   }
-  return best ? snapToInk(best) : null;
+  return best ? boxOfWord(S.amud, best) : null;
 }
-/** El texto del PDF dice qué palabra es y en qué renglón; la tinta dice sus bordes exactos. */
-function snapToInk(w) {
-  const est = { x: w.x, y: w.y, w: w.w, h: w.h };
-  if (lum && lum.src === srcOf()) {
-    const r = detectWord(Math.round(w.x + w.w / 2), Math.round(w.y + w.h * 0.55), false);
-    if (r) {
-      const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
-      const inside = cx > est.x - est.w * 0.25 && cx < est.x + est.w * 1.25 && cy > est.y - est.h * 0.3 && cy < est.y + est.h * 1.3;
-      if (inside && r.w < est.w * 2.2 && r.w > est.w * 0.35) return r;
+// ---------------------------------------------------------------- recuadros parejos: misma altura en todo el renglón, sin pisar vecinas
+const isInk = (x, y) => x >= 0 && y >= 0 && x < lum.W && y < lum.H && lum.L[y * lum.W + x] < 140;
+const median = v => v.sort((p, q) => p - q)[v.length >> 1];
+/** Agrupa las palabras en renglones y mide la franja de las letras (sin las puntas de ל ק ך ן). Se calcula una vez por página. */
+function linesOf(a) {
+  if (lum.lines) return lum.lines;
+  const words = lum.words = pageWords(a), used = new Set(), lines = [];
+  for (const w of words) {
+    if (used.has(w)) continue;
+    const mates = words.filter(v => !used.has(v) && Math.abs(v.y - w.y) <= w.h * .08 + 1 && Math.abs(v.h - w.h) <= w.h * .06 + 1).sort((p, q) => p.x - q.x);
+    let k = mates.indexOf(w), i = k, j = k;
+    const near = (l, r) => r.x - (l.x + l.w) < w.h * 1.2;
+    while (i > 0 && near(mates[i - 1], mates[i])) i--;
+    while (j < mates.length - 1 && near(mates[j], mates[j + 1])) j++;
+    const ws = mates.slice(i, j + 1); ws.forEach(v => used.add(v));
+    const y = median(ws.map(v => v.y)), h = median(ws.map(v => v.h));
+    const prof = yy => { let n = 0; for (const v of ws) for (let x = Math.round(v.x); x < v.x + v.w; x++) if (isInk(x, yy)) n++; return n; };
+    const mid = Math.round(y + h * .55), r = Math.round(h * .32), P = new Map();
+    for (let yy = mid - r; yy <= mid + r; yy++) P.set(yy, prof(yy));
+    const thr = Math.max(...P.values()) * .25;
+    let t = mid - r, b = mid + r; // del techo a la base de las letras (en el medio puede haber poca tinta)
+    while (t < mid && P.get(t) <= thr) t++;
+    while (b > mid && P.get(b) <= thr) b--;
+    lines.push({ ws, y, h, t, b });
+  }
+  // la misma letra lleva siempre el mismo alto
+  const groups = {};
+  lines.forEach(l => (groups[Math.round(l.h / 2)] = groups[Math.round(l.h / 2)] || []).push(l));
+  Object.values(groups).forEach(g => {
+    const big = g.filter(l => l.ws.length > 2), ref = big.length ? big : g;
+    const ot = median(ref.map(l => l.t - l.y)), hh = median(ref.map(l => l.b - l.t + 1));
+    g.forEach(l => { const off = Math.abs(l.t - l.y - ot) <= hh * .3 ? l.y + ot : l.t; l.top = off; l.bh = hh; });
+  });
+  return (lum.lines = lines);
+}
+const lineOfWord = (a, w) => linesOf(a).find(l => l.ws.includes(w));
+/** Espacio blanco entre palabras más cercano a x: devuelve [desde, hasta] sin tinta. */
+function gapNear(line, x, reach) {
+  const y0 = line.top, y1 = line.top + line.bh - 1;
+  const white = c => { for (let y = y0; y <= y1; y++) if (isInk(c, y)) return false; return true; };
+  let best = null, bs = -Infinity;
+  for (let c = Math.round(x - reach); c <= x + reach; c++) {
+    if (!white(c)) continue;
+    let l = c, r = c;
+    while (white(l - 1) && c - l < line.h * 2) l--;
+    while (white(r + 1) && r - c < line.h * 2) r++;
+    const dist = x < l ? l - x : x > r ? x - r : 0, sc = Math.min(r - l + 1, line.h * .3) - dist * .5;
+    if (r - l + 1 >= 2 && sc > bs) { bs = sc; best = [l, r]; }
+    c = r;
+  }
+  return best;
+}
+/** Recuadro de una o más palabras seguidas (i..j) de un renglón. */
+function wordsBox(line, i, j) {
+  const { ws, h } = line, L = ws[i], R = ws[j], pl = ws[i - 1], pr = ws[j + 1];
+  const xl = pl ? (pl.x + pl.w + L.x) / 2 : L.x - 2, xr = pr ? (R.x + R.w + pr.x) / 2 : R.x + R.w + 2;
+  const gl = gapNear(line, xl, Math.min(h * .4, L.w * .45)), gr = gapNear(line, xr, Math.min(h * .4, R.w * .45));
+  let x1 = gl ? gl[1] + 1 : Math.round(xl), x2 = gr ? gr[0] - 1 : Math.round(xr), nl = 0, nr = 0;
+  // las letritas de las notas (más chicas, pegadas a la palabra) quedan afuera
+  for (const v of lum.words) {
+    if (v.h > h * .72 || v.y > line.y + h * .7 || v.y + v.h < line.y + h * .3) continue;
+    const c = v.x + v.w / 2;
+    if (c > x2 - h * .45 && c <= x2 && v.x > x1 + (x2 - x1) * .4) { x2 = Math.floor(v.x) - 1; nr = 1; }
+    else if (c < x1 + h * .45 && c >= x1 && v.x + v.w < x2 - (x2 - x1) * .4) { x1 = Math.ceil(v.x + v.w) + 1; nl = 1; }
+  }
+  const pad = g => g ? clamp(Math.floor((g[1] - g[0] + 1) / 2) - 1, 0, Math.round(h * .1)) : 0; // nunca más de medio espacio
+  return bandBox(line, x1 - (nl ? 0 : pad(gl)), x2 + (nr ? 0 : pad(gr)));
+}
+/** Recuadro a la altura del renglón entre x1 y x2, más lo que hay que borrar afuera (puntas de letras de esas palabras). */
+function bandBox(line, x1, x2) {
+  const pv = Math.max(1, Math.round(line.bh * .1)), y1 = line.top - pv, y2 = line.top + line.bh - 1 + pv;
+  const { L, W, H } = lum, lim = Math.round(line.bh * .75), a0 = Math.max(0, x1 - 2), a1 = Math.min(W - 1, x2 + 2), b0 = Math.max(0, y1 - lim), b1 = Math.min(H - 1, y2 + lim);
+  const w = a1 - a0 + 1, seen = new Uint8Array(w * (b1 - b0 + 1)), st = [];
+  const visit = (x, y) => { if (x < a0 || x > a1 || y < b0 || y > b1) return; const q = (y - b0) * w + x - a0; if (seen[q] || L[y * W + x] > 250) return; seen[q] = 1; st.push(x, y); };
+  for (let y = line.top; y < line.top + line.bh; y++) for (let x = x1; x <= x2; x++) visit(x, y);
+  while (st.length) { const y = st.pop(), x = st.pop(); for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) visit(x + dx, y + dy); }
+  const m = [];
+  for (const [f, t] of [[b0, y1 - 1], [y2 + 1, b1]]) {
+    let run = null;
+    for (let x = a0; x <= a1 + 1; x++) {
+      let lo = -1, hi = -1;
+      if (x <= a1) for (let y = f; y <= t; y++) if (seen[(y - b0) * w + x - a0]) { if (lo < 0) lo = y; hi = y; }
+      if (lo >= 0) { if (!run) run = [x, lo, x, hi]; else { run[2] = x; run[1] = Math.min(run[1], lo); run[3] = Math.max(run[3], hi); } }
+      else if (run) { m.push([run[0] - 1, run[1] - 1, run[2] - run[0] + 3, run[3] - run[1] + 3]); run = null; }
     }
   }
-  const p = Math.max(2, w.h * 0.06);
-  return { x: est.x - p, y: est.y - p, w: est.w + 2 * p, h: est.h + 2 * p };
+  return { x: x1, y: y1, w: x2 - x1 + 1, h: y2 - y1 + 1, m };
+}
+function boxOfWord(a, w) { const l = lineOfWord(a, w), i = l.ws.indexOf(w); return wordsBox(l, i, i); }
+/** Ajusta un área a palabras enteras: la que quedó apenas rozada se suelta. start = donde se apoyó el dedo. */
+function fitArea(a, r, start) {
+  const hits = [];
+  if (!pageWords(a).length) return hits;
+  const cand = linesOf(a).filter(l => l.ws.some(w => Math.min(w.x + w.w, r.x + r.w) - Math.max(w.x, r.x) > 0));
+  const mid = l => l.top + l.bh / 2;
+  const y0 = start ? start.y : r.y + r.h / 2;
+  let near = null; cand.forEach(l => { if (!near || Math.abs(mid(l) - y0) < Math.abs(mid(near) - y0)) near = l; });
+  if (!near || Math.abs(mid(near) - y0) > near.h && r.h < near.h) return hits;
+  const rows = r.h < near.h * 1.7 ? cand.filter(l => Math.abs(l.y - near.y) <= 2) : cand.filter(l => mid(l) > r.y && mid(l) < r.y + r.h);
+  for (const l of rows) {
+    const idx = l.ws.map((w, i) => i).filter(i => { const w = l.ws[i]; return Math.min(w.x + w.w, r.x + r.w) - Math.max(w.x, r.x) >= w.w * .5; });
+    if (idx.length) hits.push(wordsBox(l, idx[0], idx[idx.length - 1]));
+    else if (rows.length === 1 && r.w > 6) hits.push(bandBox(l, Math.round(r.x), Math.round(r.x + r.w))); // parte de una palabra
+  }
+  return hits;
+}
+/** Los recuadros guardados con el estilo anterior pasan al parejo (una vez por amud). */
+async function refit(a) {
+  const id = (isCustom(a) ? 'c' : '') + a; S.fit = S.fit || {};
+  if (S.fit[id] === 3) return false;
+  const list = boxes(a);
+  if (list.length) {
+    await Promise.all([loadWords(a), getLum(a)]);
+    if (!pageWords(a).length || lum.src !== srcOf(a)) return false;
+    list.forEach((b, k) => { const f = fitArea(a, b); if (f.length === 1) list[k] = roundBox({ ...f[0], s: b.s }); });
+  }
+  S.fit[id] = 3; save(); return list.length > 0;
+}
+const covered = (w, list) => list.some(b => { const cx = w.x + w.w / 2, cy = w.y + w.h * .55; return cx > b.x && cx < b.x + b.w && cy > b.y - 4 && cy < b.y + b.h + 4; });
+/** Recorte de la palabra para el banco: el recuadro más las puntas de sus letras, sin nada de las vecinas. */
+function cropOf(img, b) {
+  const e = b.m ? Math.round(b.h * .45) : 0, c = document.createElement('canvas');
+  c.width = Math.max(1, b.w + 4); c.height = Math.max(1, b.h + 2 * e);
+  const x = c.getContext('2d'), put = (X, Y, w, h) => x.drawImage(img, X, Y, w, h, X - b.x + 2, Y - b.y + e, w, h);
+  x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+  put(b.x, b.y, b.w, b.h); (b.m || []).forEach(q => put(...q));
+  return c;
 }
 
 // ---------------------------------------------------------------- tocar, elegir, mover y ajustar recuadros
@@ -241,7 +361,7 @@ function imgPoint(e) {
   const r = ov.getBoundingClientRect(), [W, H] = dim();
   return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H, sx: e.clientX, sy: e.clientY, k: W / r.width };
 }
-const roundBox = r => ({ x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.w), h: Math.round(r.h), ...(r.s ? { s: 1 } : {}) });
+const roundBox = r => ({ x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.w), h: Math.round(r.h), ...(r.m ? { m: r.m } : {}), ...(r.s ? { s: 1 } : {}) });
 function boxAtScreen(sx, sy, pad) { // con margen extra para el dedo
   let best = -1, bd = Infinity;
   $$('#overlay .box:not(.temp)').forEach(el => {
@@ -257,7 +377,10 @@ ov.addEventListener('pointerdown', e => {
   const touch = e.pointerType !== 'mouse', p = imgPoint(e);
   const h = e.target.closest('.h');
   if (h && sel >= 0) { ptr = { id: e.pointerId, p0: p, mode: 'resize', corner: h.dataset.h, orig: { ...boxes()[sel] } }; pushUndo(); ov.setPointerCapture(e.pointerId); e.preventDefault(); return; }
-  const k = boxAtScreen(e.clientX, e.clientY, touch ? 12 : 2);
+  let k = boxAtScreen(e.clientX, e.clientY, touch ? 12 : 2);
+  // el margen del dedo no le gana a otra palabra que tocaste de lleno
+  if (k >= 0 && sel < 0 && boxAtScreen(e.clientX, e.clientY, 0) < 0 &&
+    pageWords().some(w => p.x >= w.x && p.x <= w.x + w.w && p.y >= w.y + w.h * .2 && p.y <= w.y + w.h * .9 && !covered(w, boxes()))) k = -1;
   if (k >= 0 && k === sel) { ptr = { id: e.pointerId, p0: p, mode: 'move-wait', orig: { ...boxes()[sel] } }; return; }
   ptr = { id: e.pointerId, p0: p, mode: k >= 0 ? 'tap-box' : 'tap', k, touch };
   if (!touch || S.tool === 'area') ptr.canDraw = true;
@@ -300,20 +423,29 @@ ov.addEventListener('pointercancel', () => { if (ptr) { clearTimeout(ptr.lp); if
 ov.addEventListener('pointerup', async e => {
   if (!ptr || e.pointerId !== ptr.id) return;
   const P = ptr; ptr = null; clearTimeout(P.lp); ov.classList.remove('drawing');
-  if (P.mode === 'move' || P.mode === 'resize') { boxes()[sel] = roundBox(boxes()[sel]); save(); drawBoxes(); renderBank(); return; }
+  if (P.mode === 'move' || P.mode === 'resize') {
+    const a = S.amud, k = sel, b = boxes()[k]; await Promise.all([getLum(), loadWords()]);
+    if (a !== S.amud || sel !== k) return;
+    const f = fitArea(a, b); b.m = undefined;
+    boxes()[k] = roundBox(f.length === 1 ? { ...f[0], s: b.s } : b); save(); drawBoxes(); renderBank(); return; }
   if (P.mode === 'move-wait') { select(-1); return; }          // tocar el elegido = soltarlo
   if (P.mode === 'scroll') return;
   if (P.mode === 'draw') {
     if (P.temp) P.temp.remove();
     const r = P.rect;
-    if (r && r.w > 6 && r.h > 6) { pushUndo(); boxes().push(roundBox(r)); save(); sel = -1; drawBoxes(true); renderBank(); }
+    if (r && r.w > 6 && (r.h > 6 || r.w > 20)) {
+      const a = S.amud; await Promise.all([getLum(), loadWords()]); if (a !== S.amud) return;
+      let f = fitArea(a, r, P.p0); if (!f.length || f.length > 3) { if (r.h <= 6) return; f = [r]; } // hasta 3 renglones: un cuadro por renglón
+      pushUndo();
+      const inside = b => f.some(q => b.x + b.w / 2 > q.x && b.x + b.w / 2 < q.x + q.w && b.y + b.h / 2 > q.y && b.y + b.h / 2 < q.y + q.h);
+      store()[a] = boxes().filter(b => !inside(b)); f.forEach(q => boxes().push(roundBox(q))); save(); updateSuggBtn(); sel = -1; drawBoxes(true); renderBank(); }
     return;
   }
   if (P.mode === 'tap-box') { select(P.k); return; }              // tocar un recuadro = elegirlo
   if (sel >= 0) { select(-1); return; }                            // tocar afuera = soltar el elegido
   // tocar una palabra = taparla
   const tolScreen = P.touch ? 16 : 6;
-  await getLum();
+  await Promise.all([getLum(), loadWords()]);
   let r = wordAt(P.p0.x, P.p0.y, tolScreen * P.p0.k);
   if (!r) r = detectWord(Math.round(P.p0.x), Math.round(P.p0.y), P.touch);
   if (!r) return toast(P.touch ? 'Ahí no hay una palabra. Mantené apretado y arrastrá para tapar un área.' : 'Ahí no hay una palabra. Arrastrá para tapar un área.');
@@ -414,9 +546,9 @@ async function renderBank() {
   shuffledOrder(list.length, S.amud + list.length).forEach((k, i) => {
     const b = list[k];
     const it = document.createElement('div'); it.className = 'bw'; it.style.animationDelay = Math.min(i * 18, 300) + 'ms';
-    const c = document.createElement('canvas'); const hh = 30 * dpr, s = hh / b.h;
-    c.width = Math.max(1, Math.round(b.w * s)); c.height = Math.round(hh); c.style.height = '30px';
-    try { c.getContext('2d').drawImage(img, b.x, b.y, b.w, b.h, 0, 0, c.width, c.height); } catch (e) {}
+    const src = cropOf(img, b), c = document.createElement('canvas'), hh = 34 * dpr, s = hh / src.height;
+    c.width = Math.max(1, Math.round(src.width * s)); c.height = Math.round(hh);
+    const cx = c.getContext('2d'); cx.imageSmoothingQuality = 'high'; cx.drawImage(src, 0, 0, c.width, c.height);
     it.append(document.createElement('i'), c); wrap.append(it);
   });
 }
@@ -428,6 +560,7 @@ async function deflate(bytes) {
 }
 /** Arma la hoja: daf con recuadros (numerados) + banco de palabras abajo. */
 async function composePage(a) {
+  await refit(a).catch(() => {});
   const img = await loadImg(a), list = boxes(a);
   const W = img.naturalWidth, H = img.naturalHeight;
   const useBank = S.bank && list.length;
@@ -436,9 +569,9 @@ async function composePage(a) {
   const items = useBank ? shuffledOrder(list.length, a + list.length).map(k => list[k]) : [];
   const rows = []; let row = [], rowW = 0;
   for (const b of items) {
-    const sc = unit * 1.15 / b.h, iw = sq + pad + b.w * sc + pad * 2.2;
+    const crop = cropOf(img, b), sc = unit * (b.m ? 1.6 : 1.15) / crop.height, iw = sq + pad + crop.width * sc + pad * 2.2;
     if (row.length && rowW + iw > W - 2 * M) { rows.push(row); row = []; rowW = 0; }
-    row.push({ b, sc, iw }); rowW += iw;
+    row.push({ crop, sc, iw }); rowW += iw;
   }
   if (row.length) rows.push(row);
   const rowH = Math.round(unit * 2.1), bankH = useBank ? Math.round(unit * 3) + rows.length * rowH + M : 0;
@@ -446,10 +579,9 @@ async function composePage(a) {
   const x = c.getContext('2d', { willReadFrequently: true });
   x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
   x.drawImage(img, 0, 0);
-  // recortes para el banco (antes de tapar)
-  const crops = items.map(b => { const cc = document.createElement('canvas'); cc.width = Math.max(1, b.w); cc.height = Math.max(1, b.h); cc.getContext('2d').drawImage(img, b.x, b.y, b.w, b.h, 0, 0, b.w, b.h); return cc; });
   // tapar + numerar
-  const lw = Math.max(2, Math.round(W / 700)), rad = Math.max(3, lw * 2);
+  const lw = Math.max(1.5, W / 1100), rad = lw * 1.5;
+  x.fillStyle = '#fff'; list.forEach(b => (b.m || []).forEach(q => x.fillRect(...q)));
   list.forEach((b, k) => {
     x.fillStyle = '#fff'; x.fillRect(b.x, b.y, b.w, b.h);
     // cuadro para completar: borde fino y redondeado
@@ -457,7 +589,7 @@ async function composePage(a) {
     if (x.roundRect) x.roundRect(b.x + lw / 2, b.y + lw / 2, b.w - lw, b.h - lw, rad); else x.rect(b.x + lw / 2, b.y + lw / 2, b.w - lw, b.h - lw);
     x.stroke();
     if (S.numbers) {
-      const fs = Math.round(clamp(Math.min(b.h * .62, b.w * .7), 12, 60));
+      const fs = Math.round(numSize(b));
       x.fillStyle = '#333'; x.font = `700 ${fs}px Arial, sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle';
       x.fillText(String(k + 1), b.x + b.w / 2, b.y + b.h / 2 + fs * .04);
     }
@@ -469,11 +601,10 @@ async function composePage(a) {
     x.fillStyle = '#333'; x.font = `600 ${Math.round(unit * .8)}px Arial, sans-serif`; x.textAlign = 'left'; x.textBaseline = 'middle';
     x.fillText('Banco de palabras — escribí el número de cada palabra en su cuadradito', M, y + unit * .9);
     y += Math.round(unit * 1.8);
-    let ci = 0;
     rows.forEach(r => {
       let cx = W - M; // de derecha a izquierda
-      r.forEach(({ b, sc, iw }) => {
-        const crop = crops[ci++], cw = b.w * sc, ch = b.h * sc, cy = y + (rowH - ch) / 2;
+      r.forEach(({ crop, sc, iw }) => {
+        const cw = crop.width * sc, ch = crop.height * sc, cy = y + (rowH - ch) / 2;
         x.lineWidth = Math.max(1.5, unit / 14); x.strokeStyle = '#555';
         x.strokeRect(cx - sq, y + (rowH - sq) / 2, sq, sq);
         x.drawImage(crop, cx - sq - pad - cw, cy, cw, ch);
@@ -703,23 +834,47 @@ const TYPE_LABEL = { 'conclusión': 'Conclusión', 'razón': 'Razón', 'lógica'
 const hasText = (a = S.amud) => pageWords(a).length > 0;
 const autoOn = (a = S.amud) => boxes(a).some(b => b.s);
 function updateSuggBtn() { $('#suggBtn').setAttribute('aria-pressed', String(autoOn())); }
+/** Solo el texto de la guemará (la letra más grande del cuerpo), en orden de lectura: sin Rashi, Tosafot ni notas. */
+function gemaraWords(a) {
+  const lines = linesOf(a), n = {};
+  lines.forEach(l => { n[l.bh] = (n[l.bh] || 0) + l.ws.length; });
+  const total = pageWords(a).length, main = Math.max(...Object.keys(n).map(Number).filter(h => n[h] > total * .06));
+  if (!isFinite(main)) return pageWords(a);
+  return lines.filter(l => Math.abs(l.bh - main) <= main * .06).sort((p, q) => Math.abs(p.y - q.y) < p.h * .3 ? q.ws[0].x - p.ws[0].x : p.y - q.y)
+    .flatMap(l => [...l.ws].reverse());
+}
 /** Ubica en el texto del PDF cada palabra sugerida, usando la frase alrededor para elegir la correcta. */
 function locateSuggestions(a) {
-  const words = pageWords(a).map(w => ({ ...w, n: norm(w.t) })), out = [], used = new Set();
-  for (const s of SUGG[a] || []) {
-    const target = norm(s.w); if (!target) continue;
-    const before = (s.b || '').split(/\s+/).map(norm).filter(Boolean), after = (s.a || '').split(/\s+/).map(norm).filter(Boolean);
-    let best = -1, bs = -1;
-    words.forEach((w, i) => {
-      if (used.has(i) || (w.n !== target && w.n.replace(/^[וד]/, '') !== target.replace(/^[וד]/, ''))) return;
-      let sc = 1;
-      for (let d = 1; d <= 3; d++) {
-        if (before[before.length - d] && words[i - d] && words[i - d].n === before[before.length - d]) sc += 2;
-        if (after[d - 1] && words[i + d] && words[i + d].n === after[d - 1]) sc += 2;
-      }
-      if (sc > bs) { bs = sc; best = i; }
+  const words = gemaraWords(a).map(w => ({ w, n: norm(w.t) })).filter(w => w.n), list = SUGG[a] || [], N = words.length;
+  const bare = t => t.replace(/^[וד]/, '');
+  const near1 = (p, q) => { // a lo sumo una letra de diferencia (ortografía de otra edición)
+    if (Math.abs(p.length - q.length) > 1 || Math.min(p.length, q.length) < 3) return false;
+    let k = 0; while (k < p.length && p[k] === q[k]) k++;
+    return p.slice(k + 1) === q.slice(k + 1) || p.slice(k) === q.slice(k + 1) || p.slice(k + 1) === q.slice(k);
+  };
+  const same = (p, q) => p === q ? 3 : bare(p) === bare(q) ? 2.5 : near1(p, q) ? 1.5 : p.length > 1 && q.length > 1 && (p.startsWith(q) || q.startsWith(p)) ? 1 : 0;
+  // parecido de cada sugerida con cada palabra: la palabra misma + la frase de antes y de después
+  const score = list.map(s => {
+    const t = norm(s.w), ctx = x => (x || '').split(/\s+/).map(norm).filter(Boolean);
+    const before = ctx(s.b).slice(-4), after = ctx(s.a).slice(0, 4);
+    return words.map((w, i) => {
+      const own = t ? same(w.n, t) : 0; if (!own) return 0;
+      const hit = (c, from, to) => { for (let q = Math.max(0, from); q <= Math.min(N - 1, to); q++) if (same(words[q].n, c) >= 1.5) return 1; return 0; };
+      let c = 0; before.forEach(v => c += hit(v, i - 5, i - 1)); after.forEach(v => c += hit(v, i + 1, i + 5));
+      return c >= 2 || (own === 3 && c >= 1 && t.length > 3) ? own + c : 0;
     });
-    if (best >= 0) { used.add(best); out.push({ ...snapToInk(words[best]), s: 1 }); }
+  });
+  // las sugeridas van en el orden del texto: se elige la mejor combinación creciente
+  const best = Array.from({ length: list.length + 1 }, () => new Float64Array(N + 1));
+  for (let k = 1; k <= list.length; k++) for (let i = 1; i <= N; i++) {
+    const sc = score[k - 1][i - 1];
+    best[k][i] = Math.max(best[k - 1][i], best[k][i - 1], sc ? best[k - 1][i - 1] + sc : 0);
+  }
+  const out = [];
+  for (let k = list.length, i = N; k > 0 && i > 0;) {
+    if (best[k][i] === best[k - 1][i]) k--;
+    else if (best[k][i] === best[k][i - 1]) i--;
+    else { const w = words[i - 1].w; if (!covered(w, boxes(a))) out.unshift({ ...boxOfWord(a, w), s: 1 }); k--; i--; }
   }
   return out;
 }
