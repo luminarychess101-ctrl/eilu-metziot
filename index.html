@@ -105,11 +105,22 @@
   <div class="preview"><canvas id="stylePrev"></canvas></div>
   <div class="sheet-body">
     <div class="kinds" id="kinds" role="radiogroup" aria-label="Tipo">
+      <button data-kind="fill"><i class="k-fill">1</i>Gris</button>
+      <button data-kind="write"><i class="k-write">1</i>Para escribir</button>
       <button data-kind="box"><i class="k-box">1</i>Recuadro</button>
       <button data-kind="dash"><i class="k-dash">1</i>Punteado</button>
       <button data-kind="line"><i class="k-line">1</i>Línea</button>
-      <button data-kind="fill"><i class="k-fill">1</i>Gris</button>
       <button data-kind="none"><i class="k-none">1</i>Sin cuadro</button>
+    </div>
+    <div id="toneBox">
+      <p class="gl">Tono de gris</p>
+      <div class="group">
+        <div class="tones" id="tones" role="radiogroup" aria-label="Tono de gris">
+          <button data-tone="6" role="radio" aria-label="Muy suave"></button><button data-tone="12" role="radio" aria-label="Suave"></button><button data-tone="20" role="radio" aria-label="Medio"></button><button data-tone="32" role="radio" aria-label="Marcado"></button><button data-tone="60" role="radio" aria-label="Oscuro"></button><button data-tone="100" role="radio" aria-label="Negro"></button>
+        </div>
+        <label class="row sl"><span>Tono</span><input type="range" data-st="tone" min="4" max="100" step="1"><output></output></label>
+        <label class="row" id="edgeRow"><span>Borde fino</span><span class="switch"><input type="checkbox" id="stEdge"><i></i></span></label>
+      </div>
     </div>
     <p class="gl">Cuadro</p>
     <div class="group">
@@ -121,7 +132,7 @@
     <div class="group">
       <label class="row"><span>Mostrar el número</span><span class="switch"><input type="checkbox" id="stNum"><i></i></span></label>
       <label class="row sl"><span>Tamaño</span><input type="range" data-st="num" min="50" max="160" step="5"><output></output></label>
-      <div class="row"><span>Lugar</span><div class="seg wide two" data-seg="pos" role="radiogroup" aria-label="Lugar del número"><span class="bubble"></span><button data-v="c">Centro</button><button data-v="r">Esquina</button></div></div>
+      <div class="row"><span>Lugar</span><div class="seg wide" data-seg="pos" role="radiogroup" aria-label="Lugar del número"><span class="bubble"></span><button data-v="c">Centro</button><button data-v="s">Costado</button><button data-v="r">Esquina</button></div></div>
       <div class="row"><span>Tipo</span><div class="seg wide" data-seg="fmt" role="radiogroup" aria-label="Tipo de número"><span class="bubble"></span><button data-v="1">1</button><button data-v="(1)">(1)</button><button data-v="א">א</button></div></div>
     </div>
     <button class="cancel" id="stReset">Volver al estilo original</button>

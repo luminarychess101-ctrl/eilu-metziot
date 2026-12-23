@@ -106,10 +106,9 @@ body.tool-area #overlay { cursor: crosshair; touch-action: pinch-zoom; }
 /* recuadro para completar: cuadro con borde fino y el número en el centro */
 .box { position: absolute; background: #fff; border-radius: 2px; animation: pop .32s var(--spring); }
 .fr { position: absolute; display: flex; align-items: center; justify-content: center; pointer-events: none; box-sizing: border-box; border: 0 solid #333; }
-.fr.f-fill { background: #e4e4e4; mix-blend-mode: multiply; }
 .wipe { position: absolute; background: #fff; pointer-events: none; }
-.num { font: 700 1.2cqw/1 -apple-system, "Inter", "Segoe UI", Roboto, sans-serif; color: #161616; white-space: nowrap; }
-.fr.corner { align-items: flex-start; justify-content: flex-end; }
+.num { font: 700 1.2cqw/1 -apple-system, "Inter", "Segoe UI", Roboto, sans-serif; color: inherit; white-space: nowrap; }
+.fr.corner { align-items: flex-start; justify-content: flex-end; } .fr.side { justify-content: flex-end; }
 .box.sel { z-index: 3; touch-action: none; }
 .box.sel .fr { outline: 2px solid var(--sel); box-shadow: 0 0 0 5px color-mix(in srgb, var(--sel) 16%, transparent); }
 .box.temp { background: color-mix(in srgb, #fff 70%, transparent); border: 2px dashed var(--sel); animation: none; }
@@ -177,7 +176,7 @@ body.tool-area #overlay { cursor: crosshair; touch-action: pinch-zoom; }
 /* estilo de los recuadros */
 .preview { margin: 6px 0 12px; border-radius: 18px; overflow: hidden; background: #fff; border: 1px solid var(--line); flex: none; }
 .preview canvas { display: block; width: 100%; height: auto; }
-.kinds { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.kinds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .kinds button { border: 1px solid var(--line); background: var(--elev); border-radius: 16px; padding: 12px 2px 9px; font-size: 12px; font-weight: 500; color: var(--ink2); cursor: pointer;
   display: flex; flex-direction: column; align-items: center; gap: 9px; transition: transform .25s var(--spring), border-color .2s, box-shadow .2s; }
 .kinds button:active { transform: scale(.95); }
@@ -185,6 +184,11 @@ body.tool-area #overlay { cursor: crosshair; touch-action: pinch-zoom; }
 .kinds i { width: 38px; height: 20px; display: grid; place-items: center; font: 700 11px/1 system-ui, sans-serif; border-radius: 3px; border: 0 solid currentColor; }
 .k-box { border-width: 1.5px !important; } .k-dash { border-width: 1.5px !important; border-style: dashed !important; }
 .k-line { border-bottom-width: 1.5px !important; border-radius: 0 !important; } .k-fill { background: var(--fill2); }
+.k-write { background: var(--fill2); border-bottom-width: 1.5px !important; border-radius: 0 !important; justify-items: end !important; padding-right: 4px; }
+.tones { display: flex; justify-content: space-between; padding: 12px 16px; }
+.tones button { width: 38px; height: 38px; padding: 0; border-radius: 50%; cursor: pointer; border: 1px solid var(--line); background: linear-gradient(rgba(0, 0, 0, var(--t)), rgba(0, 0, 0, var(--t))) #fff; transition: transform .25s var(--spring); }
+.tones button:active { transform: scale(.9); }
+.tones button.on { box-shadow: 0 0 0 2px var(--elev), 0 0 0 4px var(--ink); }
 .sl { cursor: default; } .sl span { width: 74px; flex: none; } .sl:active { background: none; }
 .sl output { width: 46px; text-align: right; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
 .row.off { opacity: .35; pointer-events: none; }

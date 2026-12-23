@@ -32,7 +32,8 @@ const KEY = 'eiluMetziot.v3';
 let S;
 try { S = JSON.parse(localStorage.getItem(KEY)); } catch (e) { S = null; }
 S = Object.assign({ amud: '24b', boxes: {}, cboxes: {}, done: {}, theme: 'auto', numbers: true, bank: true, tool: 'word' }, S || {});
-const STYLE0 = { kind: 'box', gap: 4, lw: 100, round: 10, num: 100, pos: 'c', fmt: '1' };
+const STYLE0 = { kind: 'fill', tone: 12, edge: false, gap: 4, lw: 100, round: 25, num: 100, pos: 'c', fmt: '1' };
+if (S.styleV !== 2) { S.style = {}; S.styleV = 2; } // el gris suave pasa a ser el estilo de entrada
 S.style = Object.assign({}, STYLE0, S.style);
 if (S.pages !== 'jt1') { S.boxes = {}; S.pages = 'jt1'; } // páginas nuevas: los recuadros viejos no coinciden
 if (!AMUDIM.includes(S.amud)) S.amud = '24b';
@@ -131,17 +132,21 @@ const numText = k => S.style.fmt === 'א' ? hebNum(k + 1) : S.style.fmt === '(1)
 /** El marco llena el lugar libre alrededor de lo borrado y deja siempre el mismo margen con las letras vecinas.
     b.r = blanco disponible [izquierda, derecha, arriba, abajo]. Hacia arriba y abajo llega hasta la mitad del interlineado, así todos quedan parejos. */
 const VCAP = .24;
-function reach(b) {
+const isGray = kind => kind === 'fill' || kind === 'write';
+function reach(b, kind) {
   const g = S.style.gap, r = b.r && b.r.length === 4 ? b.r : [g * 1.6, g * 1.6, g, g], v = b.h * VCAP + STYLE0.gap - g;
   const ext = (room, cap, m = g) => Math.max(-8, Math.min(cap, room - m)), s = g * 1.6; // a los costados, como un espacio entre palabras
   // adentro ya está en blanco: si la vecina está pegada, el marco se achica
-  return { x0: b.x - ext(r[0], 99, s), x1: b.x + b.w + ext(r[1], 99, s), y0: b.y - ext(r[2], v), y1: b.y + b.h + ext(r[3], S.style.kind === 'line' ? 0 : v) };
+  // sobre el gris sin borde las puntas de las letras vecinas no molestan: todos llevan exactamente el mismo alto
+  const even = kind === 'write' || kind === 'fill' && !S.style.edge;
+  return { x0: b.x - ext(r[0], 99, s), x1: b.x + b.w + ext(r[1], 99, s), y0: b.y - (even ? v : ext(r[2], v)),
+    y1: b.y + b.h + (kind === 'write' ? 1 : kind === 'line' ? Math.min(0, ext(r[3], 0)) : even ? v : ext(r[3], v)) };
 }
-function frameOf(b, k, W, list) {
-  const q = reach(b), g = S.style.gap / 2;
+function frameOf(b, k, W, list, kind = S.style.kind) {
+  const q = reach(b, kind), g = S.style.gap / 2;
   for (const o of list || []) { // dos recuadros vecinos se reparten el espacio
     if (o === b) continue;
-    const p = reach(o), ox = Math.min(q.x1, p.x1) - Math.max(q.x0, p.x0), oy = Math.min(q.y1, p.y1) - Math.max(q.y0, p.y0);
+    const p = reach(o, kind), ox = Math.min(q.x1, p.x1) - Math.max(q.x0, p.x0), oy = Math.min(q.y1, p.y1) - Math.max(q.y0, p.y0);
     if (ox <= -2 * g || oy <= -2 * g) continue;
     const mid = (e, s) => (e + s) / 2; // entre el final de uno y el comienzo del otro
     if (Math.min(b.y + b.h, o.y + o.h) - Math.max(b.y, o.y) > b.h * .5) {
@@ -152,25 +157,27 @@ function frameOf(b, k, W, list) {
   }
   const st = S.style, f = { x: q.x0, y: q.y0, w: Math.max(8, q.x1 - q.x0), h: Math.max(6, q.y1 - q.y0) };
   f.lw = Math.max(1, W / 1100 * st.lw / 100);
-  f.rad = Math.min(f.h, f.w) / 2 * st.round / 100;
-  f.text = numText(k); f.corner = st.pos === 'r';
-  const row = Math.min(b.h * 1.1, 60) * (f.corner ? .56 : .78) * st.num / 100;
+  f.rad = kind === 'write' ? 0 : Math.min(f.h, f.w) / 2 * st.round / 100;
+  f.text = numText(k); f.corner = st.pos === 'r'; f.side = st.pos === 's'; f.tone = isGray(kind) ? st.tone / 100 : 0; f.ink = f.tone >= .5 ? '#fff' : '#161616';
+  f.edge = kind === 'box' || kind === 'dash' || kind === 'fill' && st.edge; f.base = kind === 'line' || kind === 'write';
+  const row = Math.min(b.h * 1.1, 60) * (f.corner ? .56 : f.side ? .7 : .94) * st.num / 100;
   f.fs = Math.max(4, Math.min(row, (f.h - 2 * f.lw - 3) / .74, (f.w - 2 * f.lw - 4) / (.62 * f.text.length))); // siempre entra en el cuadro
   return f;
 }
 /** Marco y número en un canvas (vista previa y PDF). */
 function drawMark(x, b, k, W, list, outlineOnly) {
-  const f = frameOf(b, k, W, list), kind = outlineOnly ? 'box' : S.style.kind, l = f.lw;
+  const kind = outlineOnly ? 'box' : S.style.kind, f = frameOf(b, k, W, list, kind), l = f.lw;
   const path = o => { x.beginPath(); if (x.roundRect) x.roundRect(f.x + o, f.y + o, f.w - 2 * o, f.h - 2 * o, Math.max(0, f.rad - o)); else x.rect(f.x + o, f.y + o, f.w - 2 * o, f.h - 2 * o); };
   x.save(); x.strokeStyle = '#333'; x.lineWidth = l;
-  if (kind === 'fill') { x.globalCompositeOperation = 'multiply'; x.fillStyle = '#e4e4e4'; path(0); x.fill(); x.globalCompositeOperation = 'source-over'; }
+  if (f.tone) { x.fillStyle = `rgba(0,0,0,${f.tone})`; path(0); x.fill(); }
   if (kind === 'dash') x.setLineDash([l * 3, l * 2.4]);
-  if (kind === 'box' || kind === 'dash') { path(l / 2); x.stroke(); }
-  if (kind === 'line') { x.beginPath(); x.moveTo(f.x, f.y + f.h - l / 2); x.lineTo(f.x + f.w, f.y + f.h - l / 2); x.stroke(); }
+  if (f.edge) { path(l / 2); x.stroke(); }
+  if (f.base) { x.beginPath(); x.moveTo(f.x, f.y + f.h - l / 2); x.lineTo(f.x + f.w, f.y + f.h - l / 2); x.stroke(); }
   if (S.numbers && !outlineOnly) {
-    x.fillStyle = '#161616'; x.font = `700 ${f.fs}px Arial, sans-serif`; x.direction = 'ltr'; x.textBaseline = 'alphabetic';
+    x.fillStyle = f.ink; x.font = `700 ${f.fs}px Arial, sans-serif`; x.direction = 'ltr'; x.textBaseline = 'alphabetic';
     const m = x.measureText(f.text), up = m.actualBoundingBoxAscent, dn = m.actualBoundingBoxDescent;
     if (f.corner) { x.textAlign = 'right'; x.fillText(f.text, f.x + f.w - l - f.h * .1, f.y + l + f.h * .08 + up); }
+    else if (f.side) { x.textAlign = 'right'; x.fillText(f.text, f.x + f.w - l - f.h * .14, f.y + f.h / 2 + (up - dn) / 2); }
     else { x.textAlign = 'center'; x.fillText(f.text, f.x + f.w / 2, f.y + f.h / 2 + (up - dn) / 2); }
   }
   x.restore();
@@ -179,12 +186,12 @@ function drawMark(x, b, k, W, list, outlineOnly) {
 function paintFrame(d, b, k) {
   const [W] = dim(), f = frameOf(b, k, W, boxes()), cq = v => v / W * 100 + 'cqw', kind = S.style.kind, line = `max(.6px, ${cq(f.lw)})`;
   let e = d.querySelector('.fr'); if (!e) { e = document.createElement('div'); d.prepend(e); }
-  e.className = 'fr f-' + kind + (f.corner ? ' corner' : ''); e.textContent = '';
-  Object.assign(e.style, { left: cq(f.x - b.x), top: cq(f.y - b.y), width: cq(f.w), height: cq(f.h), borderRadius: kind === 'line' ? 0 : cq(f.rad),
-    borderStyle: kind === 'dash' ? 'dashed' : 'solid', borderWidth: kind === 'box' || kind === 'dash' ? line : kind === 'line' ? `0 0 ${line}` : 0, padding: f.corner ? `${cq(f.h * .06)} ${cq(f.h * .1)}` : 0 });
+  e.className = 'fr f-' + kind + (f.corner ? ' corner' : f.side ? ' side' : ''); e.textContent = '';
+  Object.assign(e.style, { left: cq(f.x - b.x), top: cq(f.y - b.y), width: cq(f.w), height: cq(f.h), borderRadius: f.base ? 0 : cq(f.rad), background: f.tone ? `rgba(0,0,0,${f.tone})` : 'none', color: f.ink,
+    borderStyle: kind === 'dash' ? 'dashed' : 'solid', borderWidth: f.edge ? line : f.base ? `0 0 ${line}` : 0, padding: f.corner ? `${cq(f.h * .06)} ${cq(f.h * .1)}` : f.side ? `0 ${cq(f.h * .14)}` : 0 });
   if (S.numbers) { const n = document.createElement('span'); n.className = 'num'; n.dir = 'ltr'; n.textContent = f.text; n.style.fontSize = cq(f.fs); e.append(n); }
 }
-function drawBoxes(popLast = false) {
+function drawBoxes(fresh = []) { // fresh = los recién agregados, que entran con el rebote
   const ov = $('#overlay'), [W, H] = dim();
   ov.querySelectorAll('.box:not(.temp), .wipe').forEach(b => b.remove());
   boxes().forEach(b => (b.m || []).forEach(([x, y, w, h]) => {
@@ -194,7 +201,7 @@ function drawBoxes(popLast = false) {
   boxes().forEach((b, k) => {
     const d = document.createElement('div');
     d.className = 'box' + (k === sel ? ' sel' : '');
-    if (!(popLast && k === boxes().length - 1) && !(k === sel)) d.style.animation = 'none';
+    if (!fresh.includes(b) && k !== sel) d.style.animation = 'none';
     d.dataset.k = k;
     Object.assign(d.style, { left: b.x / W * 100 + '%', top: b.y / H * 100 + '%', width: b.w / W * 100 + '%', height: b.h / H * 100 + '%' });
     paintFrame(d, b, k);
@@ -408,17 +415,31 @@ function roomOf(b) {
   return [l, r, u, d];
 }
 const withRoom = b => { const q = roundBox(b); q.r = roomOf(q); return q; };
+/** Numera en el orden de lectura: primero la guemará; después las columnas de los costados. Devuelve si cambió algo. */
+function readingOrder(a) {
+  const list = boxes(a), [W] = dim(a), main = b => b.h >= W * .0121;
+  const zone = b => main(b) ? 0 : b.x + b.w / 2 > W / 2 ? 1 : 2, before = list.slice(), out = [];
+  for (const z of [0, 1, 2]) {
+    const L = list.filter(b => zone(b) === z).sort((p, q) => p.y - q.y); let row = [];
+    const flush = () => { out.push(...row.sort((p, q) => q.x + q.w - p.x - p.w)); row = []; };
+    for (const b of L) { if (row.length && b.y - row[0].y > row[0].h * .5) flush(); row.push(b); }
+    flush();
+  }
+  out.forEach((b, i) => { list[i] = b; });
+  return out.some((b, i) => b !== before[i]);
+}
 /** Los recuadros guardados con el estilo anterior pasan al parejo (una vez por amud). */
 async function refit(a) {
   const id = (isCustom(a) ? 'c' : '') + a; S.fit = S.fit || {};
-  if (S.fit[id] === 5) return false;
+  if (S.fit[id] === 6) return false;
   const list = boxes(a);
   if (list.length) {
     await Promise.all([loadWords(a), getLum(a)]);
     if (lum.src !== srcOf(a)) return false;
-    list.forEach((b, k) => { const f = S.fit[id] === 4 ? [] : fitArea(a, b); list[k] = withRoom(f.length === 1 ? { ...f[0], s: b.s } : b); });
+    list.forEach((b, k) => { const f = S.fit[id] >= 4 ? [] : fitArea(a, b); list[k] = withRoom(f.length === 1 ? { ...f[0], s: b.s } : b); });
+    readingOrder(a);
   }
-  S.fit[id] = 5; save(); return list.length > 0;
+  S.fit[id] = 6; save(); return list.length > 0;
 }
 const covered = (w, list) => list.some(b => { const cx = w.x + w.w / 2, cy = w.y + w.h * .55; return cx > b.x && cx < b.x + b.w && cy > b.y - 4 && cy < b.y + b.h + 4; });
 /** Recorte de la palabra para el banco: el recuadro más las puntas de sus letras, sin nada de las vecinas. */
@@ -504,7 +525,7 @@ ov.addEventListener('pointerup', async e => {
     const a = S.amud, k = sel, b = boxes()[k]; await Promise.all([getLum(), loadWords()]);
     if (a !== S.amud || sel !== k) return;
     const f = fitArea(a, b); b.m = b.r = undefined;
-    boxes()[k] = withRoom(f.length === 1 ? { ...f[0], s: b.s } : b); save(); drawBoxes(); renderBank(); return; }
+    boxes()[k] = withRoom(f.length === 1 ? { ...f[0], s: b.s } : b); const it = boxes()[k]; readingOrder(a); sel = boxes().indexOf(it); save(); drawBoxes(); renderBank(); return; }
   if (P.mode === 'move-wait') { select(-1); return; }          // tocar el elegido = soltarlo
   if (P.mode === 'scroll') return;
   if (P.mode === 'draw') {
@@ -515,7 +536,7 @@ ov.addEventListener('pointerup', async e => {
       let f = fitArea(a, r, P.p0); if (!f.length || f.length > 3) { if (r.h <= 6) return; f = [r]; } // hasta 3 renglones: un cuadro por renglón
       pushUndo();
       const inside = b => f.some(q => b.x + b.w / 2 > q.x && b.x + b.w / 2 < q.x + q.w && b.y + b.h / 2 > q.y && b.y + b.h / 2 < q.y + q.h);
-      store()[a] = boxes().filter(b => !inside(b)); f.forEach(q => boxes().push(withRoom(q))); save(); updateSuggBtn(); sel = -1; drawBoxes(true); renderBank(); }
+      store()[a] = boxes().filter(b => !inside(b)); const add = f.map(withRoom); boxes().push(...add); readingOrder(a); save(); updateSuggBtn(); sel = -1; drawBoxes(add); renderBank(); }
     return;
   }
   if (P.mode === 'tap-box') { select(P.k); return; }              // tocar un recuadro = elegirlo
@@ -526,7 +547,7 @@ ov.addEventListener('pointerup', async e => {
   let r = wordAt(P.p0.x, P.p0.y, tolScreen * P.p0.k);
   if (!r) r = detectWord(Math.round(P.p0.x), Math.round(P.p0.y), P.touch);
   if (!r) return toast(P.touch ? 'Ahí no hay una palabra. Mantené apretado y arrastrá para tapar un área.' : 'Ahí no hay una palabra. Arrastrá para tapar un área.');
-  pushUndo(); boxes().push(withRoom(r)); save(); drawBoxes(true); renderBank();
+  pushUndo(); const nb = withRoom(r); boxes().push(nb); readingOrder(S.amud); save(); drawBoxes([nb]); renderBank();
   if (navigator.vibrate) navigator.vibrate(6);
 });
 // ---------------------------------------------------------------- pasar de hoja deslizando (como un libro en hebreo)
@@ -815,7 +836,9 @@ function renderStyle(instant) {
   $$('[data-st]').forEach(r => { const v = st[r.dataset.st]; r.value = v; r.style.setProperty('--p', (v - r.min) / (r.max - r.min) * 100 + '%'); r.nextElementSibling.textContent = r.dataset.st === 'gap' ? v : v + '%'; });
   $('#stNum').checked = S.numbers;
   const off = (key, v) => $(`[data-st="${key}"]`).closest('.row').classList.toggle('off', v);
-  off('gap', st.kind === 'none'); off('lw', st.kind === 'none' || st.kind === 'fill'); off('round', st.kind === 'none' || st.kind === 'line'); off('num', !S.numbers);
+  off('gap', st.kind === 'none'); off('lw', st.kind === 'none' || st.kind === 'fill' && !st.edge); off('round', st.kind === 'none' || st.kind === 'line' || st.kind === 'write');
+  $('#toneBox').hidden = !isGray(st.kind); $('#edgeRow').hidden = st.kind !== 'fill'; $('#stEdge').checked = st.edge;
+  $$('#tones button').forEach(b => { const on = +b.dataset.tone === st.tone; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); }); off('num', !S.numbers);
   $$('[data-seg]').forEach(g => { g.closest('.row').classList.toggle('off', !S.numbers);
     g.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === st[g.dataset.seg])); moveBubble(g, instant); });
   drawPreview();
@@ -826,7 +849,11 @@ async function openStyle() {
   const go = () => { openSheet('#styleSheet'); renderStyle(true); Promise.all([getLum(), loadWords()]).then(drawPreview).catch(() => {}); };
   if (open.length) { closeSheet(); setTimeout(go, 280); } else go();
 }
-$$('#kinds button').forEach(b => b.onclick = () => { S.style.kind = b.dataset.kind; styleChanged(); });
+$$('#kinds button').forEach(b => b.onclick = () => { const st = S.style, was = st.kind; st.kind = b.dataset.kind;
+  if (st.kind === 'write' && was !== 'write') st.pos = 's'; else if (was === 'write' && st.kind !== 'write' && st.pos === 's') st.pos = 'c'; // para escribir, el número se corre
+  styleChanged(); });
+$$('#tones button').forEach(b => { b.style.setProperty('--t', b.dataset.tone / 100); b.onclick = () => { S.style.tone = +b.dataset.tone; styleChanged(); }; });
+$('#stEdge').onchange = e => { S.style.edge = e.target.checked; styleChanged(); };
 $$('[data-st]').forEach(r => r.oninput = () => { S.style[r.dataset.st] = +r.value; styleChanged(); });
 $$('[data-seg] button').forEach(b => b.onclick = () => { S.style[b.parentElement.dataset.seg] = b.dataset.v; styleChanged(); });
 $('#stNum').onchange = e => { S.numbers = e.target.checked; styleChanged(); };
@@ -1005,7 +1032,7 @@ async function toggleAuto() {
   }
   const found = locateSuggestions(a);
   if (!found.length) return toast('No encontré las palabras sugeridas en el texto de esta página', 4000);
-  pushUndo(); found.forEach(b => boxes(a).push(withRoom(b))); save(); drawBoxes(true); renderBank(); updateSuggBtn();
+  pushUndo(); const add = found.map(withRoom); boxes(a).push(...add); readingOrder(a); save(); drawBoxes(add); renderBank(); updateSuggBtn();
   toast(`Tapé ${found.length} de ${(SUGG[a] || []).length} palabras sugeridas`, 3500);
 }
 function renderSugg() {
