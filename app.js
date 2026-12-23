@@ -32,7 +32,7 @@ const KEY = 'eiluMetziot.v3';
 let S;
 try { S = JSON.parse(localStorage.getItem(KEY)); } catch (e) { S = null; }
 S = Object.assign({ amud: '24b', boxes: {}, cboxes: {}, done: {}, theme: 'auto', numbers: true, bank: true, tool: 'word' }, S || {});
-const STYLE0 = { kind: 'box', size: 100, lw: 100, round: 10, num: 100, pos: 'c', fmt: '1' };
+const STYLE0 = { kind: 'box', gap: 4, lw: 100, round: 10, num: 100, pos: 'c', fmt: '1' };
 S.style = Object.assign({}, STYLE0, S.style);
 if (S.pages !== 'jt1') { S.boxes = {}; S.pages = 'jt1'; } // páginas nuevas: los recuadros viejos no coinciden
 if (!AMUDIM.includes(S.amud)) S.amud = '24b';
@@ -128,20 +128,39 @@ const pageEls = () => [$('#sheet'), $('#bank')].filter(el => !el.hidden);
 // el recuadro b es lo que se borra; el marco se dibuja encima según el estilo elegido (igual en pantalla, vista previa y PDF)
 function hebNum(n) { let t = ''; for (; n >= 100; n -= 100) t += 'ק'; if (n === 15 || n === 16) return t + (n === 15 ? 'טו' : 'טז'); return t + ' יכלמנסעפצ'[Math.floor(n / 10)].trim() + ' אבגדהוזחט'[n % 10].trim(); }
 const numText = k => S.style.fmt === 'א' ? hebNum(k + 1) : S.style.fmt === '(1)' ? `(${k + 1})` : String(k + 1);
-function frameOf(b, k, W) {
-  const st = S.style, d = b.h * (st.size / 100 - 1) / 2, [rl, rr] = b.r || [3, 3];
-  const dl = d > 0 ? Math.min(d, rl) : d, dr = d > 0 ? Math.min(d, rr) : d; // a los costados crece solo hasta donde hay blanco
-  const f = { x: b.x - dl, y: b.y - d, w: Math.max(8, b.w + dl + dr), h: Math.max(6, b.h + 2 * d) };
+/** El marco llena el lugar libre alrededor de lo borrado y deja siempre el mismo margen con las letras vecinas.
+    b.r = blanco disponible [izquierda, derecha, arriba, abajo]. Hacia arriba y abajo llega hasta la mitad del interlineado, así todos quedan parejos. */
+const VCAP = .24;
+function reach(b) {
+  const g = S.style.gap, r = b.r && b.r.length === 4 ? b.r : [g * 1.6, g * 1.6, g, g], v = b.h * VCAP + STYLE0.gap - g;
+  const ext = (room, cap, m = g) => Math.max(-8, Math.min(cap, room - m)), s = g * 1.6; // a los costados, como un espacio entre palabras
+  // adentro ya está en blanco: si la vecina está pegada, el marco se achica
+  return { x0: b.x - ext(r[0], 99, s), x1: b.x + b.w + ext(r[1], 99, s), y0: b.y - ext(r[2], v), y1: b.y + b.h + ext(r[3], S.style.kind === 'line' ? 0 : v) };
+}
+function frameOf(b, k, W, list) {
+  const q = reach(b), g = S.style.gap / 2;
+  for (const o of list || []) { // dos recuadros vecinos se reparten el espacio
+    if (o === b) continue;
+    const p = reach(o), ox = Math.min(q.x1, p.x1) - Math.max(q.x0, p.x0), oy = Math.min(q.y1, p.y1) - Math.max(q.y0, p.y0);
+    if (ox <= -2 * g || oy <= -2 * g) continue;
+    const mid = (e, s) => (e + s) / 2; // entre el final de uno y el comienzo del otro
+    if (Math.min(b.y + b.h, o.y + o.h) - Math.max(b.y, o.y) > b.h * .5) {
+      if (o.x >= b.x + b.w - 2) q.x1 = Math.min(q.x1, Math.max(b.x + b.w - 2, mid(b.x + b.w, o.x) - g));
+      else if (o.x + o.w <= b.x + 2) q.x0 = Math.max(q.x0, Math.min(b.x + 2, mid(o.x + o.w, b.x) + g));
+    } else if (o.y >= b.y + b.h - 2) q.y1 = Math.min(q.y1, Math.max(b.y + b.h - 2, mid(b.y + b.h, o.y) - g));
+    else if (o.y + o.h <= b.y + 2) q.y0 = Math.max(q.y0, Math.min(b.y + 2, mid(o.y + o.h, b.y) + g));
+  }
+  const st = S.style, f = { x: q.x0, y: q.y0, w: Math.max(8, q.x1 - q.x0), h: Math.max(6, q.y1 - q.y0) };
   f.lw = Math.max(1, W / 1100 * st.lw / 100);
   f.rad = Math.min(f.h, f.w) / 2 * st.round / 100;
   f.text = numText(k); f.corner = st.pos === 'r';
-  const row = Math.min(f.h, 60) * (f.corner ? .56 : .78) * st.num / 100;
+  const row = Math.min(b.h * 1.1, 60) * (f.corner ? .56 : .78) * st.num / 100;
   f.fs = Math.max(4, Math.min(row, (f.h - 2 * f.lw - 3) / .74, (f.w - 2 * f.lw - 4) / (.62 * f.text.length))); // siempre entra en el cuadro
   return f;
 }
 /** Marco y número en un canvas (vista previa y PDF). */
-function drawMark(x, b, k, W, outlineOnly) {
-  const f = frameOf(b, k, W), kind = outlineOnly ? 'box' : S.style.kind, l = f.lw;
+function drawMark(x, b, k, W, list, outlineOnly) {
+  const f = frameOf(b, k, W, list), kind = outlineOnly ? 'box' : S.style.kind, l = f.lw;
   const path = o => { x.beginPath(); if (x.roundRect) x.roundRect(f.x + o, f.y + o, f.w - 2 * o, f.h - 2 * o, Math.max(0, f.rad - o)); else x.rect(f.x + o, f.y + o, f.w - 2 * o, f.h - 2 * o); };
   x.save(); x.strokeStyle = '#333'; x.lineWidth = l;
   if (kind === 'fill') { x.globalCompositeOperation = 'multiply'; x.fillStyle = '#e4e4e4'; path(0); x.fill(); x.globalCompositeOperation = 'source-over'; }
@@ -158,7 +177,7 @@ function drawMark(x, b, k, W, outlineOnly) {
 }
 /** Lo mismo en la página en pantalla. */
 function paintFrame(d, b, k) {
-  const [W] = dim(), f = frameOf(b, k, W), cq = v => v / W * 100 + 'cqw', kind = S.style.kind, line = `max(.6px, ${cq(f.lw)})`;
+  const [W] = dim(), f = frameOf(b, k, W, boxes()), cq = v => v / W * 100 + 'cqw', kind = S.style.kind, line = `max(.6px, ${cq(f.lw)})`;
   let e = d.querySelector('.fr'); if (!e) { e = document.createElement('div'); d.prepend(e); }
   e.className = 'fr f-' + kind + (f.corner ? ' corner' : ''); e.textContent = '';
   Object.assign(e.style, { left: cq(f.x - b.x), top: cq(f.y - b.y), width: cq(f.w), height: cq(f.h), borderRadius: kind === 'line' ? 0 : cq(f.rad),
@@ -334,8 +353,7 @@ function wordsBox(line, i, j) {
   }
   const pad = g => g ? clamp(Math.floor((g[1] - g[0] + 1) / 2) - 1, 0, Math.round(h * .1)) : 0; // nunca más de medio espacio
   const pL = nl ? 0 : pad(gl), pR = nr ? 0 : pad(gr);
-  const room = (g, n, p) => g && !n ? Math.max(0, Math.floor((g[1] - g[0] + 1) / 2) - 1 - p) : 0; // lo que el marco puede crecer sin pisar
-  return { ...bandBox(line, x1 - pL, x2 + pR), r: [room(gl, nl, pL), room(gr, nr, pR)] };
+  return bandBox(line, x1 - pL, x2 + pR);
 }
 /** Recuadro a la altura del renglón entre x1 y x2, más lo que hay que borrar afuera (puntas de letras de esas palabras). */
 function bandBox(line, x1, x2) {
@@ -375,17 +393,32 @@ function fitArea(a, r, start) {
   }
   return hits;
 }
+/** Blanco libre alrededor de un recuadro (sin contar sus propias letras): [izquierda, derecha, arriba, abajo]. */
+function roomOf(b) {
+  const x0 = Math.round(b.x), x1 = Math.round(b.x + b.w), y0 = Math.round(b.y), y1 = Math.round(b.y + b.h), max = Math.round(Math.min(b.h, 40)), v = Math.min(8, Math.round(b.h * .2));
+  const ink = (x, y) => isInk(x, y) && !(b.m || []).some(([X, Y, w, h]) => x >= X && x < X + w && y >= Y && y < Y + h);
+  const col = x => { for (let y = y0 - v; y < y1 + v; y++) if (ink(x, y)) return true; return false; };
+  let l = 0, r = 0, u = 0, d = 0;
+  while (l < max && !col(x0 - 1 - l)) l++;
+  while (r < max && !col(x1 + r)) r++;
+  if (l >= max) l = 7; if (r >= max) r = 7; // borde de la columna: no se sale
+  const row = y => { for (let x = x0 - Math.max(0, l - 2); x < x1 + Math.max(0, r - 2); x++) if (ink(x, y)) return true; return false; };
+  while (u < max && !row(y0 - 1 - u)) u++;
+  while (d < max && !row(y1 + d)) d++;
+  return [l, r, u, d];
+}
+const withRoom = b => { const q = roundBox(b); q.r = roomOf(q); return q; };
 /** Los recuadros guardados con el estilo anterior pasan al parejo (una vez por amud). */
 async function refit(a) {
   const id = (isCustom(a) ? 'c' : '') + a; S.fit = S.fit || {};
-  if (S.fit[id] === 4) return false;
+  if (S.fit[id] === 5) return false;
   const list = boxes(a);
   if (list.length) {
     await Promise.all([loadWords(a), getLum(a)]);
-    if (!pageWords(a).length || lum.src !== srcOf(a)) return false;
-    list.forEach((b, k) => { const f = fitArea(a, b); if (f.length === 1) list[k] = roundBox({ ...f[0], s: b.s }); });
+    if (lum.src !== srcOf(a)) return false;
+    list.forEach((b, k) => { const f = S.fit[id] === 4 ? [] : fitArea(a, b); list[k] = withRoom(f.length === 1 ? { ...f[0], s: b.s } : b); });
   }
-  S.fit[id] = 4; save(); return list.length > 0;
+  S.fit[id] = 5; save(); return list.length > 0;
 }
 const covered = (w, list) => list.some(b => { const cx = w.x + w.w / 2, cy = w.y + w.h * .55; return cx > b.x && cx < b.x + b.w && cy > b.y - 4 && cy < b.y + b.h + 4; });
 /** Recorte de la palabra para el banco: el recuadro más las puntas de sus letras, sin nada de las vecinas. */
@@ -471,7 +504,7 @@ ov.addEventListener('pointerup', async e => {
     const a = S.amud, k = sel, b = boxes()[k]; await Promise.all([getLum(), loadWords()]);
     if (a !== S.amud || sel !== k) return;
     const f = fitArea(a, b); b.m = b.r = undefined;
-    boxes()[k] = roundBox(f.length === 1 ? { ...f[0], s: b.s } : b); save(); drawBoxes(); renderBank(); return; }
+    boxes()[k] = withRoom(f.length === 1 ? { ...f[0], s: b.s } : b); save(); drawBoxes(); renderBank(); return; }
   if (P.mode === 'move-wait') { select(-1); return; }          // tocar el elegido = soltarlo
   if (P.mode === 'scroll') return;
   if (P.mode === 'draw') {
@@ -482,7 +515,7 @@ ov.addEventListener('pointerup', async e => {
       let f = fitArea(a, r, P.p0); if (!f.length || f.length > 3) { if (r.h <= 6) return; f = [r]; } // hasta 3 renglones: un cuadro por renglón
       pushUndo();
       const inside = b => f.some(q => b.x + b.w / 2 > q.x && b.x + b.w / 2 < q.x + q.w && b.y + b.h / 2 > q.y && b.y + b.h / 2 < q.y + q.h);
-      store()[a] = boxes().filter(b => !inside(b)); f.forEach(q => boxes().push(roundBox(q))); save(); updateSuggBtn(); sel = -1; drawBoxes(true); renderBank(); }
+      store()[a] = boxes().filter(b => !inside(b)); f.forEach(q => boxes().push(withRoom(q))); save(); updateSuggBtn(); sel = -1; drawBoxes(true); renderBank(); }
     return;
   }
   if (P.mode === 'tap-box') { select(P.k); return; }              // tocar un recuadro = elegirlo
@@ -493,7 +526,7 @@ ov.addEventListener('pointerup', async e => {
   let r = wordAt(P.p0.x, P.p0.y, tolScreen * P.p0.k);
   if (!r) r = detectWord(Math.round(P.p0.x), Math.round(P.p0.y), P.touch);
   if (!r) return toast(P.touch ? 'Ahí no hay una palabra. Mantené apretado y arrastrá para tapar un área.' : 'Ahí no hay una palabra. Arrastrá para tapar un área.');
-  pushUndo(); boxes().push(roundBox(r)); save(); drawBoxes(true); renderBank();
+  pushUndo(); boxes().push(withRoom(r)); save(); drawBoxes(true); renderBank();
   if (navigator.vibrate) navigator.vibrate(6);
 });
 // ---------------------------------------------------------------- pasar de hoja deslizando (como un libro en hebreo)
@@ -626,7 +659,7 @@ async function composePage(a, key) {
   // tapar + numerar
   x.fillStyle = '#fff';
   if (!key) list.forEach(b => { x.fillRect(b.x, b.y, b.w, b.h); (b.m || []).forEach(q => x.fillRect(...q)); });
-  list.forEach((b, k) => drawMark(x, b, k, W, key));
+  list.forEach((b, k) => drawMark(x, b, k, W, list, key));
   if (useBank) {
     let y = H + Math.round(unit * 1.2);
     x.strokeStyle = '#999'; x.lineWidth = Math.max(1, unit / 18);
@@ -766,7 +799,7 @@ function drawPreview() {
   let list = boxes().map((b, k) => ({ b, k })), focus = list[Math.min(1, list.length - 1)];
   if (!focus && lum && lum.src === srcOf() && hasText()) { // todavía no hay nada tapado: se muestra con palabras de ejemplo
     const ws = gemaraWords(S.amud), m = Math.floor(ws.length / 2);
-    list = [m, m + 2, m + 5, m + 8].filter(i => ws[i]).map((i, k) => ({ b: roundBox(boxOfWord(S.amud, ws[i])), k })); focus = list[0];
+    list = [m, m + 2, m + 5, m + 8].filter(i => ws[i]).map((i, k) => ({ b: withRoom(boxOfWord(S.amud, ws[i])), k })); focus = list[0];
   }
   c.parentElement.hidden = !focus || !img.naturalWidth; if (c.parentElement.hidden) return;
   const w = Math.min(560, W), h = 150, x0 = Math.round(clamp(focus.b.x + focus.b.w / 2 - w / 2, 0, W - w)), y0 = Math.round(clamp(focus.b.y + focus.b.h / 2 - h / 2, 0, H - h));
@@ -774,15 +807,15 @@ function drawPreview() {
   const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.setTransform(2, 0, 0, 2, -x0 * 2, -y0 * 2);
   x.fillStyle = '#fff'; x.fillRect(x0, y0, w, h); x.drawImage(img, x0, y0, w, h, x0, y0, w, h); x.fillStyle = '#fff';
   list.forEach(({ b }) => { x.fillRect(b.x, b.y, b.w, b.h); (b.m || []).forEach(q => x.fillRect(...q)); });
-  list.forEach(({ b, k }) => drawMark(x, b, k, W));
+  const all = list.map(q => q.b); list.forEach(({ b, k }) => drawMark(x, b, k, W, all));
 }
 function renderStyle(instant) {
   const st = S.style;
   $$('#kinds button').forEach(b => { const on = b.dataset.kind === st.kind; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
-  $$('[data-st]').forEach(r => { const v = st[r.dataset.st]; r.value = v; r.style.setProperty('--p', (v - r.min) / (r.max - r.min) * 100 + '%'); r.nextElementSibling.textContent = v + '%'; });
+  $$('[data-st]').forEach(r => { const v = st[r.dataset.st]; r.value = v; r.style.setProperty('--p', (v - r.min) / (r.max - r.min) * 100 + '%'); r.nextElementSibling.textContent = r.dataset.st === 'gap' ? v : v + '%'; });
   $('#stNum').checked = S.numbers;
   const off = (key, v) => $(`[data-st="${key}"]`).closest('.row').classList.toggle('off', v);
-  off('size', st.kind === 'none'); off('lw', st.kind === 'none' || st.kind === 'fill'); off('round', st.kind === 'none' || st.kind === 'line'); off('num', !S.numbers);
+  off('gap', st.kind === 'none'); off('lw', st.kind === 'none' || st.kind === 'fill'); off('round', st.kind === 'none' || st.kind === 'line'); off('num', !S.numbers);
   $$('[data-seg]').forEach(g => { g.closest('.row').classList.toggle('off', !S.numbers);
     g.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === st[g.dataset.seg])); moveBubble(g, instant); });
   drawPreview();
@@ -972,7 +1005,7 @@ async function toggleAuto() {
   }
   const found = locateSuggestions(a);
   if (!found.length) return toast('No encontré las palabras sugeridas en el texto de esta página', 4000);
-  pushUndo(); found.forEach(b => boxes(a).push(roundBox(b))); save(); drawBoxes(true); renderBank(); updateSuggBtn();
+  pushUndo(); found.forEach(b => boxes(a).push(withRoom(b))); save(); drawBoxes(true); renderBank(); updateSuggBtn();
   toast(`Tapé ${found.length} de ${(SUGG[a] || []).length} palabras sugeridas`, 3500);
 }
 function renderSugg() {

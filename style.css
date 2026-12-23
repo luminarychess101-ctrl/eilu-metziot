@@ -110,7 +110,8 @@ body.tool-area #overlay { cursor: crosshair; touch-action: pinch-zoom; }
 .wipe { position: absolute; background: #fff; pointer-events: none; }
 .num { font: 700 1.2cqw/1 -apple-system, "Inter", "Segoe UI", Roboto, sans-serif; color: #161616; white-space: nowrap; }
 .fr.corner { align-items: flex-start; justify-content: flex-end; }
-.box.sel { border-color: var(--sel); outline: 2px solid var(--sel); outline-offset: 0; z-index: 3; box-shadow: 0 0 0 5px color-mix(in srgb, var(--sel) 16%, transparent); touch-action: none; }
+.box.sel { z-index: 3; touch-action: none; }
+.box.sel .fr { outline: 2px solid var(--sel); box-shadow: 0 0 0 5px color-mix(in srgb, var(--sel) 16%, transparent); }
 .box.temp { background: color-mix(in srgb, #fff 70%, transparent); border: 2px dashed var(--sel); animation: none; }
 .h { position: absolute; width: 36px; height: 36px; margin: -18px; display: grid; place-items: center; touch-action: none; z-index: 4; }
 .h::after { content: ""; width: 13px; height: 13px; border-radius: 50%; background: #fff; border: 2.5px solid var(--sel); box-shadow: 0 1px 4px rgba(0, 0, 0, .25); }

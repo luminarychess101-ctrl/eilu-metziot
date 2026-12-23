@@ -1,5 +1,5 @@
 // Service worker: guarda la app y las 19 páginas para usarla sin internet.
-const CACHE = 'eilu-metziot-v15';
+const CACHE = 'eilu-metziot-v16';
 const AMUDIM = ['24b','25a','25b','26a','26b','27a','27b','28a','28b','29a','29b','30a','30b','31a','31b','32a','32b','33a','33b'];
 const CORE = ['./', 'index.html', 'style.css', 'app.js', 'sugerencias.js', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
