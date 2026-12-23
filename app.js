@@ -686,7 +686,7 @@ async function composePage(a, key) {
     x.strokeStyle = '#999'; x.lineWidth = Math.max(1, unit / 18);
     x.beginPath(); x.moveTo(M, y); x.lineTo(W - M, y); x.stroke();
     x.fillStyle = '#333'; x.font = `600 ${Math.round(unit * .8)}px Arial, sans-serif`; x.textAlign = 'left'; x.textBaseline = 'middle';
-    x.fillText(key ? 'Respuestas' : 'Banco de palabras — escribí el número de cada palabra en su cuadradito', M, y + unit * .9);
+    x.fillText(key ? 'Respuestas' : 'Poner número en las casillas correspondientes:', M, y + unit * .9);
     y += Math.round(unit * 1.8);
     rows.forEach(r => {
       let cx = W - M; // de derecha a izquierda
